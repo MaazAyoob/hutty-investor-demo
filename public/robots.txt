@@ -1,0 +1,3 @@
+# Investor Demo Deployment — Search Indexing Disabled
+User-agent: *
+Disallow: /

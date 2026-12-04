@@ -1,0 +1,136 @@
+import React from 'react';
+import { AlertTriangle, CheckCircle2, ArrowRight, Check } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+
+export const CostAmbiguityTrapSection: React.FC = () => {
+  const navigate = useNavigate();
+
+  return (
+    <section className="py-20 lg:py-28 bg-[#F8F8F6] border-b border-[#E5E7EB] relative select-none">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-14">
+        
+        {/* Section Header */}
+        <div className="max-w-3xl space-y-3 text-left">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[rgba(27,61,52,0.06)] border border-[#1B3D34]/10 text-xs font-semibold text-[#1B3D34]">
+            <span className="text-[#F28C28] font-bold">The Cost Trap</span>
+            <span>&bull;</span>
+            <span>Why Square-Foot Quotes Fail</span>
+          </div>
+
+          <h2 className="heading-xl text-3xl sm:text-4xl lg:text-5xl font-black text-[#1B3D34] tracking-tight">
+            The Cost Ambiguity Trap.
+          </h2>
+
+          <p className="body-lg text-[#4B5563] leading-relaxed">
+            Not sure about your contractor’s quote? Check the work and costs, or speak to an expert.
+          </p>
+        </div>
+
+        {/* Visual Architectural Comparison: Blind Guess vs Transparent Quantity */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-10">
+          
+          {/* LEFT: The Conventional Blind Flat-Rate Trap */}
+          <div className="bg-white rounded-3xl p-6 sm:p-8 border border-red-200/80 shadow-xs relative overflow-hidden text-left">
+            <div className="absolute top-0 left-0 right-0 h-1 bg-red-400" />
+            
+            <div className="flex items-center justify-between pb-4 border-b border-[#E5E7EB]">
+              <span className="text-xs font-bold text-red-600 uppercase tracking-wider flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 text-red-500" />
+                Conventional Contractor Estimate
+              </span>
+              <span className="text-xs font-bold text-red-600 bg-red-50 px-2.5 py-0.5 rounded">
+                Unpredictable
+              </span>
+            </div>
+
+            <div className="my-6 space-y-2">
+              <span className="text-xs font-medium text-[#4B5563]">The Single Flat Rate</span>
+              <div className="text-4xl sm:text-5xl font-black text-[#1B3D34] font-heading">
+                ₹2,100 <span className="text-lg font-normal text-[#4B5563]">/ sq.ft</span>
+              </div>
+              <p className="text-xs text-red-600 font-medium">
+                Flat multiplication hiding variable soil, structural steel ratios, and grade substitutions.
+              </p>
+            </div>
+
+            <div className="space-y-3 pt-4 border-t border-[#E5E7EB] text-xs text-[#4B5563]">
+              <div className="flex items-start gap-2.5">
+                <span className="text-red-500 font-bold shrink-0">&times;</span>
+                <span><strong>No Physical Steel Count:</strong> Contractor assumes 2.8 kg/sqft, but actual structural design requires 3.8 kg/sqft — resulting in unexpected variations.</span>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <span className="text-red-500 font-bold shrink-0">&times;</span>
+                <span><strong>Undisclosed Brand Switches:</strong> Unspecified cement grades (Grade 43 vs 53) and river sand vs engineered M-Sand substitutions.</span>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <span className="text-red-500 font-bold shrink-0">&times;</span>
+                <span><strong>Vague Inclusions:</strong> Electrical points, plumbing fixtures, and waterproofing quoted as "standard" with high dispute potential at execution.</span>
+              </div>
+            </div>
+
+            <div className="mt-6 p-3.5 bg-red-50/70 rounded-2xl border border-red-100 text-left">
+              <span className="text-xs font-semibold text-red-700 block">
+                Typical Outcome: Unplanned budget compromises mid-construction
+              </span>
+            </div>
+          </div>
+
+          {/* RIGHT: Hutty's Transparent Quantity Planning */}
+          <div className="bg-white rounded-3xl p-6 sm:p-8 border-2 border-[#1B3D34] shadow-md relative overflow-hidden text-left">
+            <div className="absolute top-0 left-0 right-0 h-1.5 bg-[#F28C28]" />
+            
+            <div className="flex items-center justify-between pb-4 border-b border-[#E5E7EB]">
+              <span className="text-xs font-bold text-[#1B3D34] uppercase tracking-wider flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-[#F28C28]" />
+                Hutty Quantity-First Planning
+              </span>
+              <span className="text-xs font-bold text-[#1B3D34] bg-[rgba(27,61,52,0.08)] px-2.5 py-0.5 rounded">
+                Transparent
+              </span>
+            </div>
+
+            <div className="my-6 space-y-2">
+              <span className="text-xs font-medium text-[#4B5563]">Physical Material &amp; Labour Schedules</span>
+              <div className="text-4xl sm:text-5xl font-black text-[#1B3D34] font-heading tabular-nums">
+                8.64 T <span className="text-lg font-normal text-[#4B5563]">Steel + 1,080 Bags</span>
+              </div>
+              <p className="text-xs text-[#1B3D34] font-medium">
+                How we calculate your estimate: based on your room layout and actual house dimensions.
+              </p>
+            </div>
+
+            <div className="space-y-3 pt-4 border-t border-[#E5E7EB] text-xs text-[#4B5563]">
+              <div className="flex items-start gap-2.5">
+                <Check className="w-4 h-4 text-[#1B3D34] shrink-0 mt-0.5" />
+                <span><strong>Total Built-Up Area Calculation:</strong> Sets setbacks, room layout, and structural ratios based on standard municipal guidelines.</span>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <Check className="w-4 h-4 text-[#1B3D34] shrink-0 mt-0.5" />
+                <span><strong>Transparent Brand Comparison:</strong> Compare Tata Tiscon vs JSW Steel, UltraTech vs ACC cement at real verified Bangalore retail rates.</span>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <Check className="w-4 h-4 text-[#1B3D34] shrink-0 mt-0.5" />
+                <span><strong>Detailed 13-Stage Work Schedule:</strong> A detailed report you can discuss with your bank or contractor.</span>
+              </div>
+            </div>
+
+            <div className="mt-6 p-3.5 bg-[rgba(27,61,52,0.06)] rounded-2xl border border-[#1B3D34]/20 flex items-center justify-between">
+              <span className="text-xs font-bold text-[#1B3D34]">
+                Hutty Outcome: Complete Financial Clarity
+              </span>
+              <button
+                onClick={() => navigate('/calculator')}
+                className="text-xs font-bold text-[#1B3D34] hover:underline flex items-center gap-1 cursor-pointer"
+              >
+                <span>Calculate Now</span>
+                <ArrowRight className="w-3.5 h-3.5 text-[#F28C28]" />
+              </button>
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+    </section>
+  );
+};
