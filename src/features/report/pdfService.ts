@@ -20,7 +20,7 @@ export interface GeneratedPdfResult {
 }
 
 /**
- * Basic Estimate PDF Generation Engine (Summary Product).
+ * Basic Estimate PDF Generation Engine (₹99 Product).
  * Generates a concise, executive 1-page summary of project dimensions, estimated cost,
  * high-level breakdown (materials, labour, fixtures), and statutory estimate disclaimer.
  * Excludes itemized BOQ, material takeoff schedules, and contractor audits.
@@ -42,15 +42,14 @@ export async function generateBasicEstimatePdfBlob(options: GeneratePdfOptions):
 
   const blob = await pdf(docElement).toBlob();
   const url = URL.createObjectURL(blob);
-  const rawId = data.report?.projectId || 'HT-ESTIMATE';
-  const sanitizedId = rawId.replace(/[^a-zA-Z0-9_-]/g, '_');
-  const filename = `Hutty_Basic_Estimate_${sanitizedId}.pdf`;
+  const sanitizedId = (data.report?.projectId || 'HUTTY-REPORT').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const filename = `${sanitizedId}_Basic_Estimate_Summary.pdf`;
 
   return { blob, url, filename };
 }
 
 /**
- * Download Basic Estimate PDF (Summary deliverable)
+ * Download Basic Estimate PDF (₹99 deliverable)
  */
 export async function generateAndDownloadBasicEstimatePdf(options: GeneratePdfOptions): Promise<void> {
   const { url, filename } = await generateBasicEstimatePdfBlob(options);
@@ -111,11 +110,8 @@ export async function generateDetailedReportPdfBlob(options: GeneratePdfOptions)
 
   const blob = await pdf(docElement).toBlob();
   const url = URL.createObjectURL(blob);
-  const rawId = data.report?.projectId || 'HT-ESTIMATE';
-  const sanitizedId = rawId.replace(/[^a-zA-Z0-9_-]/g, '_');
-  const filename = isPremium
-    ? `Hutty_Premium_BOQ_${sanitizedId}.pdf`
-    : `Hutty_Detailed_BOQ_${sanitizedId}.pdf`;
+  const sanitizedId = (data.report?.projectId || 'HUTTY-REPORT').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const filename = `${sanitizedId}_Detailed_BOQ_Report.pdf`;
 
   return { blob, url, filename };
 }

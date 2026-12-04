@@ -6,7 +6,6 @@
 // ============================================================
 
 import { EngineInput, AreaResult, SpaceModelItem, BuildingFloorModel, BuildingModel } from '../types';
-import { getFloorDisplayName } from '../../utils/floorNames';
 import { ROOM_SIZE_ASSUMPTIONS } from '../data/engineeringAssumptions';
 import {
   WALL_HEIGHT_FT,
@@ -227,7 +226,7 @@ export function generateBuildingModel(input: EngineInput, area: AreaResult): Bui
         type,
         name: `${def.name} #${i + 1}`,
         floorIndex,
-        floorName: getFloorDisplayName(floorIndex),
+        floorName: floorIndex === 0 ? 'Ground Floor' : `Floor ${floorIndex + 1}`,
         length,
         width,
         area: spaceArea,
@@ -289,7 +288,7 @@ export function generateBuildingModel(input: EngineInput, area: AreaResult): Bui
 
     floors.push({
       floorIndex: f,
-      floorName: getFloorDisplayName(f),
+      floorName: f === 0 ? 'Ground Floor' : `Floor ${f + 1}`,
       floorAreaSqFt,
       spaces: floorSpaces,
       totalFloorWallAreaSqFt: floorWallArea,

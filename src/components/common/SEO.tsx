@@ -1,5 +1,4 @@
 import React, { useEffect } from 'react';
-import { isInvestorDemoEnabled } from '../../config/demoMode';
 
 interface SEOProps {
   title?: string;
@@ -26,16 +25,6 @@ export const SEO: React.FC<SEOProps> = ({
 
     const ogDesc = document.querySelector('meta[property="og:description"]');
     if (ogDesc) ogDesc.setAttribute('content', description);
-
-    if (isInvestorDemoEnabled()) {
-      let robotsMeta = document.querySelector('meta[name="robots"]');
-      if (!robotsMeta) {
-        robotsMeta = document.createElement('meta');
-        robotsMeta.setAttribute('name', 'robots');
-        document.head.appendChild(robotsMeta);
-      }
-      robotsMeta.setAttribute('content', 'noindex, nofollow');
-    }
   }, [title, description, keywords]);
 
   return null;

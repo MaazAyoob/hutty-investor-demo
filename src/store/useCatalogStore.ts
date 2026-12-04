@@ -7,7 +7,6 @@
 import { create } from 'zustand';
 import { Brand, MaterialProduct } from '../types/catalog';
 import { getApiUrl } from '../config/api';
-import { isInvestorDemoEnabled } from '../config/demoMode';
 import { rateService } from '../calculation-engine/data/rateService';
 
 // Initial fallback baseline brands (offline / instant initial load)
@@ -410,15 +409,6 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
   selectedPreviewProduct: null,
 
   fetchCatalog: async () => {
-    if (isInvestorDemoEnabled()) {
-      set({
-        brands: FALLBACK_BRANDS,
-        products: FALLBACK_PRODUCTS,
-        isLoading: false,
-        error: null,
-      });
-      return;
-    }
     set({ isLoading: true, error: null });
     try {
       const [brandsRes, productsRes] = await Promise.allSettled([

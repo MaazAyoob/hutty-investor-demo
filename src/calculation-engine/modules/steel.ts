@@ -33,19 +33,11 @@ export function calculateSteel(input: EngineInput, area: AreaResult): {
     };
   }
 
-  const materialSteel = configResolver.resolveParameter(
-    'material.steel.consumption_kg_per_sqft',
+  const baseFactor = configResolver.resolveParameter(
+    'config.rcc.steel_base_factor_kg_sqft',
     undefined,
-    0
+    configResolver.resolveParameter('rcc.steel_base_factor_kg_sqft', undefined, STEEL_BASE_FACTOR_KG_PER_SQFT)
   );
-
-  const baseFactor = materialSteel > 0
-    ? materialSteel
-    : configResolver.resolveParameter(
-        'config.rcc.steel_base_factor_kg_sqft',
-        undefined,
-        configResolver.resolveParameter('rcc.steel_base_factor_kg_sqft', undefined, STEEL_BASE_FACTOR_KG_PER_SQFT)
-      );
   const floorIncrement = configResolver.resolveParameter(
     'config.rcc.steel_additional_floor_factor',
     undefined,

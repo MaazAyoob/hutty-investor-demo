@@ -23,14 +23,10 @@ import {
   CURATED_INITIAL_CONSULTANTS,
 } from '../../config/consultation';
 import { ConsultationBookingModal } from './components/ConsultationBookingModal';
-import { consultationAnalytics } from '../../utils/consultationAnalytics';
-import { useCustomerAuthStore } from '../../store/useCustomerAuthStore';
-import { isInvestorDemoEnabled } from '../../config/demoMode';
 
 export const ConsultantProfilePage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
-  const { isAuthenticated } = useCustomerAuthStore();
 
   const [consultant, setConsultant] = useState<Consultant | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -48,48 +44,28 @@ export const ConsultantProfilePage: React.FC = () => {
     setIsLoading(true);
     setNotFound(false);
 
-    if (isInvestorDemoEnabled()) {
-      const fallback = CURATED_INITIAL_CONSULTANTS.find((c) => c.slug === slug);
-      if (fallback && fallback.active) {
-        setConsultant(fallback as unknown as Consultant);
-      } else {
-        setNotFound(true);
-        setConsultant(null);
-      }
-      setIsLoading(false);
-      return;
-    }
-
     consultationApi
       .getConsultantBySlug(slug)
       .then((data) => {
         if (!isMounted) return;
         if (!data || !data.active) {
-          setNotFound(true);
-          setConsultant(null);
+          const fallback = CURATED_INITIAL_CONSULTANTS.find((c) => c.slug === slug);
+          if (fallback) {
+            setConsultant(fallback as unknown as Consultant);
+          } else {
+            setNotFound(true);
+          }
         } else {
           setConsultant(data);
-          consultationAnalytics.track({
-            eventName: 'consultation_profile_viewed',
-            consultantId: data.id,
-            consultantCategory: data.category,
-          });
         }
       })
-      .catch((err: any) => {
+      .catch(() => {
         if (isMounted) {
-          // If explicitly 404 or inactive, show not found
-          if (err?.message?.includes('404') || err?.message?.includes('not found') || err?.message?.includes('inactive')) {
-            setNotFound(true);
-            setConsultant(null);
+          const fallback = CURATED_INITIAL_CONSULTANTS.find((c) => c.slug === slug);
+          if (fallback) {
+            setConsultant(fallback as unknown as Consultant);
           } else {
-            // Offline fallback only when backend is completely unreachable
-            const fallback = CURATED_INITIAL_CONSULTANTS.find((c) => c.slug === slug);
-            if (fallback && fallback.active) {
-              setConsultant(fallback as unknown as Consultant);
-            } else {
-              setNotFound(true);
-            }
+            setNotFound(true);
           }
         }
       })
@@ -316,17 +292,7 @@ export const ConsultantProfilePage: React.FC = () => {
               {/* Booking CTA */}
               <button
                 type="button"
-                onClick={() => {
-                  if (!isAuthenticated) {
-                    if (isInvestorDemoEnabled()) {
-                      useCustomerAuthStore.getState().loginAsDemoCustomer();
-                    } else {
-                      navigate('/login?redirect=' + encodeURIComponent(window.location.pathname));
-                      return;
-                    }
-                  }
-                  setIsBookingModalOpen(true);
-                }}
+                onClick={() => setIsBookingModalOpen(true)}
                 className="w-full hutty-btn-primary py-3.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-md hover:shadow-lg transition-all cursor-pointer"
               >
                 <span>Book Consultation</span>
@@ -355,13 +321,7 @@ export const ConsultantProfilePage: React.FC = () => {
         </div>
         <button
           type="button"
-          onClick={() => {
-            if (!isAuthenticated) {
-              navigate('/login?redirect=' + encodeURIComponent(window.location.pathname));
-              return;
-            }
-            setIsBookingModalOpen(true);
-          }}
+          onClick={() => setIsBookingModalOpen(true)}
           className="hutty-btn-primary px-5 py-3 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer shadow-xs min-h-[44px]"
         >
           <span>Book Consultation — {LAUNCH_CONSULTATION_PRICE_DISPLAY}</span>

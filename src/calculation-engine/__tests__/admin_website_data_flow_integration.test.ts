@@ -495,12 +495,11 @@ describe('Admin Panel to Customer Website Full Data-Flow Integration Suite', () 
     expect(renderYamlContent).toContain('type: rewrite');
     expect(renderYamlContent).toContain('https://hutty-api-st46.onrender.com');
 
-    // B. Verify .env.production enforces isolated Investor Demo configuration (no production API link)
+    // B. Verify .env.production targets the active backend service
     const envProdPath = path.resolve(__dirname, '../../../.env.production');
     expect(fs.existsSync(envProdPath)).toBe(true);
     const envProdContent = fs.readFileSync(envProdPath, 'utf8');
-    expect(envProdContent).toContain('VITE_INVESTOR_DEMO=true');
-    expect(envProdContent).not.toContain('hutty-api-st46.onrender.com');
+    expect(envProdContent).toContain('VITE_API_BASE_URL=https://hutty-api-st46.onrender.com');
 
     // C. Verify router.tsx configures admin routes
     const routerPath = path.resolve(__dirname, '../../app/router.tsx');

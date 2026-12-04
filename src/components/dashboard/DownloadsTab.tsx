@@ -16,9 +16,6 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { getApiUrl } from '../../config/api';
-import { isInvestorDemoEnabled } from '../../config/demoMode';
-import { useCalculationStore } from '../../store/useCalculationStore';
-import { generateAndDownloadDetailedReportPdf } from '../../features/report/pdfService';
 
 interface DownloadItem {
   id: string;
@@ -101,61 +98,6 @@ export const DownloadsTab: React.FC = () => {
     );
 
     try {
-      if (isInvestorDemoEnabled()) {
-        const calcResult = useCalculationStore.getState().result;
-        if (id === 'dl-1') {
-          await generateAndDownloadDetailedReportPdf({
-            data: calcResult,
-            projectName: `${calcResult.input?.houseType || 'Residential'} Construction Dossier`,
-            preparedFor: 'Investor Demo',
-            specificationTier: calcResult.input?.qualityTier || 'Premium',
-          });
-        } else if (id === 'dl-2' || id === 'dl-3') {
-          const rows =
-            id === 'dl-3'
-              ? [
-                  ['Category', 'Material', 'Brand', 'Quantity', 'Unit', 'Rate', 'Amount'],
-                  ...(calcResult.materialSchedule || []).map((m) => [
-                    m.category,
-                    m.material,
-                    m.brand,
-                    String(m.quantity),
-                    m.unit,
-                    String(m.unitRate),
-                    String(m.amount),
-                  ]),
-                ]
-              : [
-                  ['Code', 'Category', 'Description', 'Unit', 'Quantity', 'UnitRate', 'Amount', 'Brand'],
-                  ...(calcResult.boq || []).map((b) => [
-                    b.code,
-                    b.category,
-                    b.description,
-                    b.unit,
-                    String(b.quantity),
-                    String(b.unitRate),
-                    String(b.amount),
-                    b.brand,
-                  ]),
-                ];
-          const csvBody = rows
-            .map((r) => r.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(','))
-            .join('\n');
-          const blob = new Blob([csvBody], { type: 'text/csv;charset=utf-8;' });
-          const url = URL.createObjectURL(blob);
-          triggerAnchorDownload(url, id === 'dl-3' ? 'hutty_demo_materials.csv' : 'hutty_demo_boq.csv');
-          setTimeout(() => URL.revokeObjectURL(url), 10000);
-        } else if (id === 'dl-4') {
-          await new Promise((r) => setTimeout(r, 400));
-          setSharedLink(`${window.location.origin}/calculator?demo=1`);
-        }
-
-        setDownloads((prev) =>
-          prev.map((d) => (d.id === id ? { ...d, status: 'done' } : d))
-        );
-        return;
-      }
-
       if (id === 'dl-1') {
         // PDF Report — opens in new tab (server returns HTML)
         window.open(getApiUrl('/api/v1/download/pdf?name=Dream%20Home%20Villa&city=Bangalore'), '_blank');

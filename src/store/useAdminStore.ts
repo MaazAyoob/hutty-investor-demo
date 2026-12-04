@@ -26,7 +26,6 @@ import {
 import { rateService } from '../calculation-engine/data/rateService';
 import { useCalculationStore } from './useCalculationStore';
 import { getApiUrl } from '../config/api';
-import { isInvestorDemoEnabled } from '../config/demoMode';
 import {
   simulateConfigurationComparison,
   SimulationComparisonReport,
@@ -90,11 +89,8 @@ export type AdminTab =
   | 'cement-aggregates'
   | 'admin-consultants'
   | 'admin-consultation-requests'
-  | 'admin-professional-applications'
   | 'pricing-tiers'
-  | 'pricing-purchases'
-  | 'leads'
-  | 'users';
+  | 'pricing-purchases';
 
 interface AdminStoreState {
   // Phase 2E Mode Toggle
@@ -295,7 +291,7 @@ const getStoredToken = (): string | null => {
   try {
     const t = localStorage.getItem('hutty_admin_token');
     if (t) return t;
-    // Allow dev preview token strictly in Vite dev server (import.meta.env.DEV)
+    // Allow dev preview token strictly in local development environments
     if (import.meta.env.DEV) {
       return 'dev-admin-mock-token-2026';
     }
@@ -414,16 +410,6 @@ export const useAdminStore = create<AdminStoreState>((set, get) => ({
   overrideFilter: 'ALL',
 
   login: async (password: string, email = 'admin@hutty.in'): Promise<boolean> => {
-    if (isInvestorDemoEnabled()) {
-      set({
-        token: null,
-        adminUser: null,
-        isAuthenticated: false,
-        isLoading: false,
-        authError: 'Admin portal access is disabled in Investor Demo mode.',
-      });
-      return false;
-    }
     set({ isLoading: true, authError: null });
     try {
       const res = await fetch(getApiUrl('/api/v1/auth/login'), {
@@ -511,7 +497,6 @@ export const useAdminStore = create<AdminStoreState>((set, get) => ({
   },
 
   fetchData: async () => {
-    if (isInvestorDemoEnabled()) return;
     const { token } = get();
     set({ isLoading: true, error: null });
 
@@ -734,7 +719,6 @@ export const useAdminStore = create<AdminStoreState>((set, get) => ({
 
   // ── AUTO PRICE UPDATE ACTIONS ──
   fetchPriceUpdates: async () => {
-    if (isInvestorDemoEnabled()) return;
     const { token } = get();
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -1037,7 +1021,6 @@ export const useAdminStore = create<AdminStoreState>((set, get) => ({
 
   // ── ANALYTICS ACTIONS ──
   fetchAnalytics: async () => {
-    if (isInvestorDemoEnabled()) return;
     const { token, analyticsFilter, analyticsStartDate, analyticsEndDate } = get();
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -1103,7 +1086,6 @@ export const useAdminStore = create<AdminStoreState>((set, get) => ({
 
   // ── ACCOUNT & SECURITY ACTIONS ──
   fetchAccountDetails: async () => {
-    if (isInvestorDemoEnabled()) return;
     const { token } = get();
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -1248,7 +1230,6 @@ export const useAdminStore = create<AdminStoreState>((set, get) => ({
 
   // Configuration Actions
   fetchConfigVersions: async () => {
-    if (isInvestorDemoEnabled()) return;
     const { token } = get();
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };

@@ -10,10 +10,6 @@ import { isDevPdfTestingEnabled } from '../../config/devTesting';
 import { X, Check, Lock, Download, ShieldCheck, FileText, ArrowRight, Loader2, Sparkles } from 'lucide-react';
 import { PricingTierCode } from '../../types/pricing';
 import { modalScaleVariant, backdropFadeVariant } from '../../animations/variants';
-import { persistProject, getCachedProjectId, setCachedProjectId } from '../../services/projectApi';
-import { useCustomerAuthStore } from '../../store/useCustomerAuthStore';
-import { normalizeIndianPhoneNumber } from '../../utils/phone';
-import { isInvestorDemoEnabled, recordDemoUnlock, DEMO_CUSTOMER_USER } from '../../config/demoMode';
 
 interface Props {
   isOpen: boolean;
@@ -29,22 +25,15 @@ export const UnlockReportModal: React.FC<Props> = ({
   initialTierCode = 'DETAILED_ESTIMATE_499',
 }) => {
   const { grantReportAccess } = useEntitlementStore();
-  const {
-    initiatePurchase,
-    confirmPurchasePayment,
-    verifyCashfreePayment,
-    failPurchasePayment,
-    grantEntitlementsDirectly,
-  } = usePricingStore();
+  const { initiatePurchase, confirmPurchasePayment, grantEntitlementsDirectly } = usePricingStore();
   const { result } = useCalculationStore();
   const { specificationTier } = useWizardStore();
   const { preparedFor, saveLeadInfo } = useReportStore();
 
-  const demoMode = isInvestorDemoEnabled();
   const [selectedTier, setSelectedTier] = useState<PricingTierCode>(initialTierCode);
-  const [name, setName] = useState(preparedFor || (demoMode ? DEMO_CUSTOMER_USER.name : ''));
-  const [phone, setPhone] = useState(demoMode ? '9876543210' : '');
-  const [email, setEmail] = useState(demoMode ? DEMO_CUSTOMER_USER.email : '');
+  const [name, setName] = useState(preparedFor || '');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'upi' | 'card' | 'netbanking'>('upi');
   const [isProcessing, setIsProcessing] = useState(false);
   const [isCompleted, setIsCompleted] = useState(false);
@@ -114,212 +103,32 @@ export const UnlockReportModal: React.FC<Props> = ({
     setFormError(null);
     setIsProcessing(true);
 
-    const authState = useCustomerAuthStore.getState();
-    const authUser = authState.user;
-    const leadName = (name.trim() || authUser?.name || 'Valued Homeowner').trim();
-    const leadPhone = (phone.trim() || authUser?.phone || '').trim();
-    const leadEmail = (email.trim() || authUser?.email || 'client@hutty.in').trim().toLowerCase();
-
-    const phoneNorm = normalizeIndianPhoneNumber(leadPhone);
-    if (!phoneNorm.isValid) {
-      setIsProcessing(false);
-      setFormError(phoneNorm.error || 'Please enter a valid 10-digit Indian mobile number.');
-      return;
-    }
+    const leadName = name.trim() || 'Valued Homeowner';
+    const leadPhone = phone.trim() || '9876543210';
+    const leadEmail = email.trim() || 'client@example.com';
 
     // Persist local lead details
     saveLeadInfo({
       name: leadName,
-      phone: phoneNorm.domestic,
+      phone: leadPhone,
       email: leadEmail,
     });
 
     try {
-      // Ensure project is persisted in PostgreSQL
-      let effectiveProjectId = getCachedProjectId();
-      if (!effectiveProjectId) {
-        try {
-          const wizard = useWizardStore.getState();
-          const persisted = await persistProject({
-            name: `${result.input?.houseType || wizard.houseType || 'Residential'} Construction Dossier`,
-            leadName,
-            leadEmail,
-            leadPhone: phoneNorm.domestic,
-            city: wizard.city || 'Bangalore',
-            authority: wizard.authority || 'BBMP/BDA',
-            configuration: {
-              plotLength: wizard.plotLength,
-              plotWidth: wizard.plotWidth,
-              houseType: result.input?.houseType || wizard.houseType || 'Duplex',
-              floors: wizard.floors || 2,
-              parkingType: wizard.parkingType || 'Normal Ground',
-              rooms: wizard.rooms || {},
-              qualityTier: wizard.qualityTier || specificationTier || 'Premium',
-              materialBrands: wizard.materialBrands || {},
-            },
-            calculation: {
-              totalBUASqFt: result.area?.totalBUASqFt,
-              totalCostINR: result.budget?.totalProjectCost,
-              costPerSqFt: result.budget?.costPerSqFt,
-              steelTonnes: result.quantities?.steelTonnes || 0,
-              cementBags: result.quantities?.cementBags || 0,
-              concreteCuM: result.quantities?.totalStructuralConcreteCuM || result.quantities?.approxConcreteCuM || 0,
-              timelineMonths: result.timeline?.totalMonths || 12,
-              budgetBreakdown: result.budget || {},
-              quantitiesJson: result.quantities || {},
-            },
-          });
-          effectiveProjectId = persisted.id;
-          setCachedProjectId(persisted.id);
-        } catch (persistErr: any) {
-          setIsProcessing(false);
-          const raw = persistErr?.message || '';
-          if (raw.includes('401') || raw.includes('auth') || raw.includes('token') || raw.includes('login')) {
-            setFormError('Please sign in or create an account to save your project and complete purchase.');
-          } else {
-            setFormError('Unable to save your project before checkout. Please retry.');
-          }
-          return;
-        }
-      }
-
-      // ── INVESTOR DEMO MODE: Explicit simulated unlock (zero gateway SDKs, zero backend calls) ──
-      if (import.meta.env?.VITE_INVESTOR_DEMO === 'true' || demoMode) {
-        const targetProjectId = effectiveProjectId || projectId;
-        const tierLabel = selectedTier === 'PREMIUM_1499' ? 'Calculator — Premium BOQ' : 'Detailed BOQ Report';
-        const { reference } = recordDemoUnlock({
-          tierCode: selectedTier,
-          tierLabel,
-          featureCode: 'FULL_PDF_REPORT',
-          projectId: targetProjectId,
-          projectName: `${result.input?.houseType || 'Residential'} Construction Dossier`,
-          city: useWizardStore.getState().city || 'Bangalore',
-        });
-
-        setCompletedOrderRef(reference);
-        grantReportAccess(targetProjectId, reference);
-        grantEntitlementsDirectly(selectedTier, targetProjectId, leadEmail, reference);
-        if (projectId && projectId !== targetProjectId) {
-          grantReportAccess(projectId, reference);
-          grantEntitlementsDirectly(selectedTier, projectId, leadEmail, reference);
-        }
-
-        try {
-          await generateAndDownloadDetailedReportPdf({
-            data: result,
-            projectName: `${result.input?.houseType || 'Residential'} Construction Dossier`,
-            preparedFor: leadName,
-            specificationTier: specificationTier || 'Premium',
-            isPremium: selectedTier === 'PREMIUM_1499',
-          });
-        } catch (pdfErr) {
-          console.warn('Demo PDF auto-download notification:', pdfErr);
-        }
-
-        setIsProcessing(false);
-        setIsCompleted(true);
-        if (onSuccess) onSuccess();
-        return;
-      }
-
-      if (import.meta.env?.VITE_INVESTOR_DEMO !== 'true') {
       // Initiate checkout via server API (server authoritatively resolves ₹499 or ₹1,499)
       const { purchase, requiresPayment, gatewayOrder } = await initiatePurchase({
         tierCode: selectedTier,
         leadName,
         leadPhone,
         leadEmail,
-        projectId: effectiveProjectId || projectId,
+        projectId,
         projectSnapshot: {
           buaSqFt: result.area?.totalBUASqFt,
           totalCostINR: result.budget?.totalProjectCost,
           houseType: result.input?.houseType,
-          city: useWizardStore.getState().city || 'Bangalore',
-          authority: useWizardStore.getState().authority || 'BBMP/BDA',
-          floors: useWizardStore.getState().floors || 2,
-          qualityTier: specificationTier || 'Premium',
         },
         testBypassPayment: false, // Enforce verified checkout
       });
-
-      const targetProjectId = purchase.projectId || effectiveProjectId || projectId;
-
-      // 1. Cashfree Sandbox / Live Gateway Integration
-      if (requiresPayment && gatewayOrder?.gateway === 'CASHFREE') {
-        const paymentSessionId = gatewayOrder.paymentSessionId || (gatewayOrder as any).payment_session_id;
-
-        if (!paymentSessionId || paymentSessionId.startsWith('session_sandbox_') || paymentSessionId.includes('mock')) {
-          setIsProcessing(false);
-          setFormError('Payment gateway session could not be established. Please retry or contact support.');
-          return;
-        }
-
-        try {
-          if (!(window as any).Cashfree) {
-            await new Promise((resolve, reject) => {
-              const script = document.createElement('script');
-              script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js';
-              script.async = true;
-              script.onload = () => resolve(true);
-              script.onerror = () => reject(new Error('Failed to load Cashfree checkout script'));
-              document.head.appendChild(script);
-            });
-          }
-
-          const mode =
-            gatewayOrder.environment === 'PROD' || gatewayOrder.environment === 'PRODUCTION'
-              ? 'production'
-              : 'sandbox';
-          const cashfree = (window as any).Cashfree({ mode });
-
-          cashfree
-            .checkout({
-              paymentSessionId,
-              redirectTarget: '_modal',
-            })
-            .then(async (cfResult: any) => {
-              if (cfResult?.error) {
-                setIsProcessing(false);
-                setFormError(cfResult.error.message || 'Payment cancelled');
-                failPurchasePayment(purchase.id, cfResult.error.message);
-                return;
-              }
-              try {
-                await verifyCashfreePayment(purchase.id, gatewayOrder.orderId);
-                setCompletedOrderRef(purchase.publicReference);
-                grantReportAccess(targetProjectId, purchase.publicReference);
-                grantEntitlementsDirectly(selectedTier, targetProjectId, leadEmail, purchase.publicReference);
-                if (projectId && projectId !== targetProjectId) {
-                  grantReportAccess(projectId, purchase.publicReference);
-                  grantEntitlementsDirectly(selectedTier, projectId, leadEmail, purchase.publicReference);
-                }
-
-                try {
-                  await generateAndDownloadDetailedReportPdf({
-                    data: result,
-                    projectName: `${result.input?.houseType || 'Residential'} Construction Dossier`,
-                    preparedFor: leadName,
-                    specificationTier: specificationTier || 'Premium',
-                  });
-                } catch (pdfErr) {
-                  console.warn('PDF auto-download notification:', pdfErr);
-                }
-
-                setIsProcessing(false);
-                setIsCompleted(true);
-                if (onSuccess) onSuccess();
-              } catch (verErr: any) {
-                setIsProcessing(false);
-                setFormError(verErr.message || 'Cashfree payment verification failed. Please contact support.');
-              }
-            });
-          return;
-        } catch (cfErr: any) {
-          setIsProcessing(false);
-          setFormError(cfErr.message || 'Cashfree checkout failed to initialize.');
-          return;
-        }
-      }
 
       const hasRazorpay = typeof (window as any).Razorpay !== 'undefined';
 
@@ -347,12 +156,8 @@ export const UnlockReportModal: React.FC<Props> = ({
                 response.razorpay_signature
               );
               setCompletedOrderRef(purchase.publicReference);
-              grantReportAccess(targetProjectId, purchase.publicReference);
-              grantEntitlementsDirectly(selectedTier, targetProjectId, leadEmail, purchase.publicReference);
-              if (projectId && projectId !== targetProjectId) {
-                grantReportAccess(projectId, purchase.publicReference);
-                grantEntitlementsDirectly(selectedTier, projectId, leadEmail, purchase.publicReference);
-              }
+              grantReportAccess(projectId, purchase.publicReference);
+              grantEntitlementsDirectly(selectedTier, projectId, leadEmail, purchase.publicReference);
 
               try {
                 await generateAndDownloadDetailedReportPdf({
@@ -384,19 +189,16 @@ export const UnlockReportModal: React.FC<Props> = ({
         return;
       }
 
+      // In Sandbox / Test environment or when payment is confirmed:
+      // Confirm with server to activate entitlements
       if (requiresPayment) {
-        setIsProcessing(false);
-        setFormError('Payment gateway could not be loaded. Please check your internet connection or try again.');
-        return;
+        const testPaymentId = `pay_sandbox_${Date.now()}`;
+        await confirmPurchasePayment(purchase.id, testPaymentId, gatewayOrder?.orderId);
       }
 
       setCompletedOrderRef(purchase.publicReference);
-      grantReportAccess(targetProjectId, purchase.publicReference);
-      grantEntitlementsDirectly(selectedTier, targetProjectId, leadEmail, purchase.publicReference);
-      if (projectId && projectId !== targetProjectId) {
-        grantReportAccess(projectId, purchase.publicReference);
-        grantEntitlementsDirectly(selectedTier, projectId, leadEmail, purchase.publicReference);
-      }
+      grantReportAccess(projectId, purchase.publicReference);
+      grantEntitlementsDirectly(selectedTier, projectId, leadEmail, purchase.publicReference);
 
       try {
         await generateAndDownloadDetailedReportPdf({
@@ -412,22 +214,11 @@ export const UnlockReportModal: React.FC<Props> = ({
       setIsProcessing(false);
       setIsCompleted(true);
       if (onSuccess) onSuccess();
-      }
     } catch (err: any) {
       console.error('Checkout error:', err);
       // Strictly enforce access control: NEVER grant free entitlement on error
       setIsProcessing(false);
-      const raw = err?.message || '';
-      if (
-        raw.includes('Foreign key constraint') ||
-        raw.includes('DURABLE_STORAGE_WRITE_FAILED') ||
-        raw.includes('Prisma') ||
-        raw.includes('Project_ownerId_fkey')
-      ) {
-        setFormError('Unable to persist project ownership. Please ensure you are logged in and retry.');
-      } else {
-        setFormError(raw || 'Payment processing failed. Please check your network or retry.');
-      }
+      setFormError(err.message || 'Payment processing failed. Please check your network or retry.');
     }
   };
 
@@ -459,7 +250,7 @@ export const UnlockReportModal: React.FC<Props> = ({
             initial="initial"
             animate="animate"
             exit="exit"
-            className="relative z-10 bg-white rounded-2xl border border-[#E3E8E2] max-w-lg w-full p-4 sm:p-7 space-y-5 sm:space-y-6 shadow-2xl text-left max-h-[90vh] overflow-y-auto"
+            className="relative z-10 bg-white rounded-2xl border border-[#E3E8E2] max-w-lg w-full p-6 sm:p-8 space-y-6 shadow-2xl text-left max-h-[90vh] overflow-y-auto"
           >
         
         {/* Close Button */}
@@ -488,7 +279,7 @@ export const UnlockReportModal: React.FC<Props> = ({
             </div>
 
             {/* Plan Tier Selector */}
-            <div className="grid grid-cols-1 xs:grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
                 onClick={() => setSelectedTier('DETAILED_ESTIMATE_499')}
@@ -639,43 +430,29 @@ export const UnlockReportModal: React.FC<Props> = ({
               </div>
 
               {/* Payment Mode Selector */}
-              {demoMode ? (
-                <div className="p-3 bg-[#EBF3EF] border border-[#D5E5DC] rounded-xl text-xs text-[#1B3D34] space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold">Investor Demo Simulation</span>
-                    <span className="text-[10px] font-mono font-bold bg-[#1B3D34] text-white px-2 py-0.5 rounded">
-                      DEMO • ₹0 CHARGED
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-[#4B5563]">
-                    Real payment gateways are disabled. Clicking below unlocks the Detailed BOQ Report locally and generates a client-side PDF.
-                  </p>
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-[#1B3D34] block">Payment Method</label>
+                <div className="grid grid-cols-3 gap-2 text-xs">
+                  {[
+                    { id: 'upi', label: 'UPI / QR' },
+                    { id: 'card', label: 'Credit/Debit' },
+                    { id: 'netbanking', label: 'Net Banking' },
+                  ].map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setPaymentMethod(m.id as any)}
+                      className={`py-2 px-2.5 rounded-lg border font-bold text-center transition-all cursor-pointer ${
+                        paymentMethod === m.id
+                          ? 'bg-[#1B3D34] text-white border-[#1B3D34]'
+                          : 'bg-[#F8F8F6] text-[#4B5563] border-[#E3E8E2] hover:bg-white'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
                 </div>
-              ) : (
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-[#1B3D34] block">Payment Method</label>
-                  <div className="grid grid-cols-3 gap-2 text-xs">
-                    {[
-                      { id: 'upi', label: 'UPI / QR' },
-                      { id: 'card', label: 'Credit/Debit' },
-                      { id: 'netbanking', label: 'Net Banking' },
-                    ].map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => setPaymentMethod(m.id as any)}
-                        className={`py-2 px-2.5 rounded-lg border font-bold text-center transition-all cursor-pointer ${
-                          paymentMethod === m.id
-                            ? 'bg-[#1B3D34] text-white border-[#1B3D34]'
-                            : 'bg-[#F8F8F6] text-[#4B5563] border-[#E3E8E2] hover:bg-white'
-                        }`}
-                      >
-                        {m.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+              </div>
 
               {/* Submit CTA */}
               <button
@@ -686,13 +463,7 @@ export const UnlockReportModal: React.FC<Props> = ({
                 {isProcessing ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin text-[#F28C28]" />
-                    <span>{demoMode ? 'Simulating Demo Unlock & Generating PDF...' : `Processing Payment (${selectedTierPriceDisplay})...`}</span>
-                  </>
-                ) : demoMode ? (
-                  <>
-                    <Sparkles className="w-4 h-4 text-[#F28C28]" />
-                    <span>Simulate Unlock &amp; Download PDF (Demo Only — ₹0)</span>
-                    <ArrowRight className="w-4 h-4" />
+                    <span>Processing Payment ({selectedTierPriceDisplay})...</span>
                   </>
                 ) : (
                   <>
@@ -745,7 +516,7 @@ export const UnlockReportModal: React.FC<Props> = ({
 
             <div className="space-y-2">
               <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#1B3D34] bg-[rgba(27,61,52,0.08)] px-2.5 py-1 rounded">
-                {demoMode ? 'DEMO UNLOCK SIMULATED • NO REAL CHARGE' : 'PAYMENT CONFIRMED • ACCESS GRANTED'}
+                PAYMENT CONFIRMED &bull; ACCESS GRANTED
               </span>
               <h2 className="text-2xl font-extrabold text-[#1B3D34] font-heading">
                 {selectedTier === 'DETAILED_ESTIMATE_499'
@@ -753,7 +524,7 @@ export const UnlockReportModal: React.FC<Props> = ({
                   : 'Your project estimate is confirmed.'}
               </h2>
               <p className="text-xs text-[#4B5563] max-w-sm mx-auto leading-relaxed">
-                {demoMode ? 'Demo reference:' : 'Order reference:'} <strong>{completedOrderRef}</strong>. Linked to project ID <strong>{projectId}</strong>.
+                Order reference: <strong>{completedOrderRef}</strong>. Linked to project ID <strong>{projectId}</strong>.
               </p>
             </div>
 
@@ -763,10 +534,8 @@ export const UnlockReportModal: React.FC<Props> = ({
                 <span className="font-bold text-[#1B3D34]">{name || 'Valued Homeowner'}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#4B5563]">{demoMode ? 'Demo Charge:' : 'Amount Paid:'}</span>
-                <span className="font-bold text-[#1B3D34]">
-                  {demoMode ? `₹0 Charged (Simulated ${selectedTierPriceDisplay})` : `${selectedTierPriceDisplay} (Inclusive of GST)`}
-                </span>
+                <span className="text-[#4B5563]">Amount Paid:</span>
+                <span className="font-bold text-[#1B3D34]">{selectedTierPriceDisplay} (Inclusive of GST)</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-[#4B5563]">Plan:</span>

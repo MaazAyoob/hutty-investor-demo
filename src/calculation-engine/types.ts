@@ -113,8 +113,6 @@ export interface EngineInput {
   contractorMode?: 'independent' | 'contractor';
   contractorMarginRate?: number; // Configurable contractor margin (e.g. 0.08 to 0.15, default 0.10)
   applyContractorGST?: boolean;
-  estimateMode?: 'quick' | 'custom';
-  isCustomRooms?: boolean;
 }
 
 // ────────────────────────────────────────────────────────────
@@ -292,10 +290,8 @@ export interface AreaResult {
   minimumBUASqFt: number;
   userSelectedBUASqFt: number;
   maxPermissibleCoveragePct: number;
-  coverageLimitSqFt?: number;
   maxPermissibleCoverageSqFt: number;
   permissibleFAR: number;
-  maxFarBUASqFt?: number;
   validationState: 'valid' | 'above_recommended' | 'exceeds_permissible' | 'verification_required';
   buildableAreaSqFt: number;
   remainingGroundAreaSqFt: number;

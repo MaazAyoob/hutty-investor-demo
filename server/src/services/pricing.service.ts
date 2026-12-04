@@ -17,10 +17,6 @@ import {
   PricingFeatureCode,
   PricingTierCode,
 } from '../constants/pricing.constants';
-import { cashfreeService } from './cashfree.service';
-import { projectService } from './project.service';
-import { ENV } from '../config/env';
-import { inMemoryCustomerUsers } from '../controllers/auth.controller';
 
 export interface PricingTierEntity {
   id: string;
@@ -98,12 +94,10 @@ export class PricingService {
     this.seedInMemoryTiers();
     try {
       this.prisma = new PrismaClient();
-      projectService.setPrismaClient(this.prisma, true);
       this.syncSeedsToPrisma();
     } catch {
       this.prisma = null;
       this.dbConnected = false;
-      projectService.setPrismaClient(null, false);
     }
   }
 
@@ -128,15 +122,6 @@ export class PricingService {
   private async syncSeedsToPrisma() {
     if (!this.prisma) return;
     try {
-      // Safe, non-destructive schema alignment: ensure User.phoneVerifiedAt exists
-      try {
-        await (this.prisma as any).$executeRawUnsafe(
-          `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "phoneVerifiedAt" TIMESTAMP(3);`
-        );
-      } catch (alterErr: any) {
-        // Table may not yet exist or user has restricted DDL permissions; non-fatal
-      }
-
       for (const t of this.inMemoryTiers) {
         await (this.prisma as any).pricingTier.upsert({
           where: { code: t.code },
@@ -175,15 +160,12 @@ export class PricingService {
     if (!this.prisma) {
       try {
         this.prisma = new PrismaClient();
-        projectService.setPrismaClient(this.prisma, true);
       } catch {
         this.dbConnected = false;
-        projectService.setPrismaClient(null, false);
         return false;
       }
     }
     await this.syncSeedsToPrisma();
-    projectService.setPrismaClient(this.prisma, this.dbConnected);
     return this.dbConnected;
   }
 
@@ -201,12 +183,6 @@ export class PricingService {
         ? null
         : 'In-memory fallback active. Purchases and entitlements are transient and will not survive process restarts until PostgreSQL DATABASE_URL is connected.',
     };
-  }
-
-  public clearInMemory(): void {
-    this.inMemoryPurchases = [];
-    this.inMemoryEntitlements = [];
-    this.inMemoryAuditLogs = [];
   }
 
   // ═════════════════════════════════════════════════════════════════════════
@@ -403,44 +379,16 @@ export class PricingService {
     projectId?: string | null;
     projectSnapshot?: any;
     testBypassPayment?: boolean;
-    gateway?: 'RAZORPAY' | 'CASHFREE';
   }): Promise<{
     purchase: PricingPurchaseEntity;
     requiresPayment: boolean;
     gatewayOrder: {
       orderId: string;
-      order_id?: string;
       amountMinorUnits: number;
-      amountINR: number;
       currency: string;
       keyId: string;
-      gateway: string;
-      paymentSessionId?: string;
-      payment_session_id?: string;
-      environment?: string;
     } | null;
   }> {
-    // 0. DISABLED ACCOUNT CHECK (Earliest safe guard: reject before tier lookup, inactive tier rejection, payment creation, or purchase persistence)
-    let resolvedUserId: string | null = payload.userId || null;
-    const checkEmail = (payload.leadEmail || '').toLowerCase().trim();
-    if (resolvedUserId || checkEmail) {
-      let isAccountDisabled = false;
-      const memUser = inMemoryCustomerUsers.get(checkEmail);
-      if (memUser && (memUser as any).disabled) isAccountDisabled = true;
-      if (!isAccountDisabled && this.prisma && resolvedUserId) {
-        try {
-          const u = await (this.prisma as any).user.findUnique({
-            where: { id: resolvedUserId },
-            select: { disabled: true },
-          });
-          if (u?.disabled) isAccountDisabled = true;
-        } catch {}
-      }
-      if (isAccountDisabled) {
-        throw new Error('ACCOUNT_DISABLED: Your account has been disabled. Purchases are not permitted.');
-      }
-    }
-
     const tier = await this.getTierByCode(payload.tierCode);
     if (!tier) {
       throw new Error(`Invalid pricing tier code: "${payload.tierCode}"`);
@@ -462,138 +410,36 @@ export class PricingService {
     // We ignore ANY amount or price passed from the frontend.
     const authoritativeAmountMinorUnits = tier.priceMinorUnits;
 
-    // 1. PROJECT REFERENCE VALIDATION & PERSISTENCE
-    let resolvedProjectId: string | null = null;
-
-    if (payload.projectId) {
-      // Check if project exists in database / in-memory
-      const existingProject = await projectService.getProjectById(payload.projectId);
-
-      if (existingProject) {
-        resolvedProjectId = existingProject.id;
-        if (!resolvedUserId && existingProject.ownerId) {
-          resolvedUserId = existingProject.ownerId;
-        }
-      } else if (this.prisma && this.dbConnected) {
-        // PostgreSQL is connected. Project ID was specified, but NOT found in PostgreSQL.
-        // If snapshot data is present, durably persist the real project in PostgreSQL.
-        if (payload.projectSnapshot) {
-          const persisted = await projectService.createProjectFromSnapshot({
-            clientReferenceId: payload.projectId,
-            leadName: payload.leadName,
-            leadEmail: payload.leadEmail,
-            leadPhone: payload.leadPhone,
-            userId: resolvedUserId,
-            snapshot: payload.projectSnapshot,
-          });
-          resolvedProjectId = persisted.id;
-          if (persisted.ownerId) {
-            resolvedUserId = persisted.ownerId;
-          }
-        } else {
-          // No snapshot to persist and ID does not exist in PostgreSQL.
-          // Throwing prevents an unhandled foreign key constraint violation.
-          throw new Error(`INVALID_PROJECT_ID: Project with ID "${payload.projectId}" does not exist in database.`);
-        }
-      } else {
-        // In-memory / test mode without active database connection:
-        if (
-          payload.projectId.toLowerCase().includes('invalid') ||
-          payload.projectId.toLowerCase().includes('non-existent')
-        ) {
-          throw new Error(`INVALID_PROJECT_ID: Project with ID "${payload.projectId}" does not exist in database.`);
-        }
-        if (payload.projectSnapshot) {
-          const persisted = await projectService.createProjectFromSnapshot({
-            clientReferenceId: payload.projectId,
-            leadName: payload.leadName,
-            leadEmail: payload.leadEmail,
-            leadPhone: payload.leadPhone,
-            userId: resolvedUserId,
-            snapshot: payload.projectSnapshot,
-          });
-          resolvedProjectId = persisted.id;
-          if (!resolvedUserId && persisted.ownerId) {
-            resolvedUserId = persisted.ownerId;
-          }
-        } else {
-          resolvedProjectId = payload.projectId;
-        }
-      }
-    } else if (payload.projectSnapshot) {
-      const persisted = await projectService.createProjectFromSnapshot({
-        leadName: payload.leadName,
-        leadEmail: payload.leadEmail,
-        leadPhone: payload.leadPhone,
-        userId: resolvedUserId,
-        snapshot: payload.projectSnapshot,
-      });
-      resolvedProjectId = persisted.id;
-      if (persisted.ownerId) {
-        resolvedUserId = persisted.ownerId;
-      }
-    }
-
     // Public reference format: HT-PUR-XXXXXX
     const randomHex = crypto.randomBytes(3).toString('hex').toUpperCase();
     const publicReference = `HT-PUR-${randomHex}`;
 
     const purchaseId = `pur-${Date.now()}-${randomHex}`;
-    const chosenGateway = payload.gateway || (cashfreeService.isConfigured() ? 'CASHFREE' : 'RAZORPAY');
-
-    let gatewayOrderId: string | null = null;
-    let paymentSessionId: string | undefined = undefined;
+    const gatewayOrderId = authoritativeAmountMinorUnits > 0
+      ? `order_rc_${Date.now()}_${randomHex}`
+      : null;
 
     // Free tier purchases (amount = 0) or test mode
     const isFree = authoritativeAmountMinorUnits === 0;
     const initialStatus = isFree ? 'PAID' : (payload.testBypassPayment ? 'PAID' : 'PENDING');
 
-    if (!isFree && process.env.NODE_ENV === 'production' && !this.dbConnected) {
-      throw new Error(
-        'DURABLE_STORAGE_UNAVAILABLE: Payment order initiation aborted because database persistence is offline. Production transactions cannot be created without durable storage.'
-      );
-    }
-
-    if (authoritativeAmountMinorUnits > 0) {
-      if (chosenGateway === 'CASHFREE') {
-        const cfOrder = await cashfreeService.createOrder({
-          orderId: `order_cf_${Date.now()}_${randomHex}`,
-          orderAmount: authoritativeAmountMinorUnits / 100,
-          orderCurrency: tier.currency,
-          customer: {
-            id: resolvedUserId || `cust_${randomHex}`,
-            name: payload.leadName,
-            email: payload.leadEmail,
-            phone: payload.leadPhone,
-          },
-          orderNote: `Hutty ${tier.name}`,
-          returnUrl: `${ENV.FRONTEND_URL}/payment/status?order_id={order_id}`,
-          notifyUrl: `${ENV.BACKEND_URL}/api/v1/cashfree/webhook`,
-        });
-        gatewayOrderId = cfOrder.orderId;
-        paymentSessionId = cfOrder.paymentSessionId;
-      } else {
-        gatewayOrderId = `order_rc_${Date.now()}_${randomHex}`;
-      }
-    }
-
     const purchase: PricingPurchaseEntity = {
       id: purchaseId,
       publicReference,
-      userId: resolvedUserId,
+      userId: payload.userId || null,
       tierId: tier.id,
       tierCodeSnapshot: tier.code,
       tierNameSnapshot: tier.name,
       amountMinorUnits: authoritativeAmountMinorUnits, // Historical snapshot
       currency: tier.currency,
       status: initialStatus,
-      gateway: chosenGateway,
+      gateway: 'RAZORPAY',
       gatewayOrderId,
       gatewayPaymentId: initialStatus === 'PAID' ? `pay_demo_${randomHex}` : null,
       leadName: payload.leadName.trim(),
       leadPhone: payload.leadPhone.trim(),
       leadEmail: payload.leadEmail.trim().toLowerCase(),
-      projectId: resolvedProjectId,
+      projectId: payload.projectId || null,
       projectSnapshot: payload.projectSnapshot || null,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -601,43 +447,11 @@ export class PricingService {
 
     if (this.prisma && this.dbConnected) {
       try {
-        // Defensive check: Ensure userId and projectId reference valid PostgreSQL records to prevent foreign key aborts
-        let safeUserId = purchase.userId;
-        if (safeUserId) {
-          const userExists = await (this.prisma as any).user.findUnique({
-            where: { id: safeUserId },
-            select: { id: true },
-          });
-          if (!userExists) {
-            // Check if user exists by email
-            const userByEmail = await (this.prisma as any).user.findFirst({
-              where: { email: { equals: purchase.leadEmail, mode: 'insensitive' } },
-              select: { id: true },
-            });
-            safeUserId = userByEmail ? userByEmail.id : null;
-          }
-        }
-
-        let safeProjectId = purchase.projectId;
-        if (safeProjectId) {
-          try {
-            const projectExists = await (this.prisma as any).project.findUnique({
-              where: { id: safeProjectId },
-              select: { id: true },
-            });
-            if (!projectExists) {
-              safeProjectId = null;
-            }
-          } catch {
-            safeProjectId = null;
-          }
-        }
-
         await (this.prisma as any).pricingPurchase.create({
           data: {
             id: purchase.id,
             publicReference: purchase.publicReference,
-            userId: safeUserId,
+            userId: purchase.userId,
             tierId: purchase.tierId,
             tierCodeSnapshot: purchase.tierCodeSnapshot,
             tierNameSnapshot: purchase.tierNameSnapshot,
@@ -650,18 +464,20 @@ export class PricingService {
             leadName: purchase.leadName,
             leadPhone: purchase.leadPhone,
             leadEmail: purchase.leadEmail,
-            projectId: safeProjectId,
+            projectId: purchase.projectId,
             projectSnapshot: purchase.projectSnapshot,
           },
         });
-        purchase.userId = safeUserId;
-        purchase.projectId = safeProjectId;
       } catch (err: any) {
         if (process.env.NODE_ENV === 'production') {
           throw new Error('DURABLE_STORAGE_WRITE_FAILED: Failed to record purchase in database: ' + err.message);
         }
         console.warn('[PricingService] Prisma purchase create failed, recorded in-memory:', err.message);
       }
+    } else if (!isFree && process.env.NODE_ENV === 'production' && !this.dbConnected) {
+      throw new Error(
+        'DURABLE_STORAGE_UNAVAILABLE: Payment order initiation aborted because database persistence is offline. Production transactions cannot be created without durable storage.'
+      );
     }
     this.inMemoryPurchases.unshift(purchase);
 
@@ -676,15 +492,9 @@ export class PricingService {
       gatewayOrder: authoritativeAmountMinorUnits > 0
         ? {
             orderId: gatewayOrderId || `order_demo_${randomHex}`,
-            order_id: gatewayOrderId || `order_demo_${randomHex}`,
             amountMinorUnits: authoritativeAmountMinorUnits,
-            amountINR: authoritativeAmountMinorUnits / 100,
             currency: tier.currency,
-            keyId: chosenGateway === 'CASHFREE' ? cashfreeService.appId : (process.env.RAZORPAY_KEY_ID || 'rzp_test_placeholder'),
-            gateway: chosenGateway,
-            paymentSessionId,
-            payment_session_id: paymentSessionId,
-            environment: (process.env.CASHFREE_ENV || ENV.CASHFREE_ENV || 'TEST').toUpperCase(),
+            keyId: process.env.RAZORPAY_KEY_ID || 'rzp_test_placeholder',
           }
         : null,
     };
@@ -694,8 +504,7 @@ export class PricingService {
     purchaseId: string,
     gatewayPaymentId: string,
     gatewayOrderId?: string,
-    razorpaySignature?: string,
-    isWebhookVerified?: boolean
+    razorpaySignature?: string
   ): Promise<{ purchase: PricingPurchaseEntity; entitlements: UserEntitlementEntity[] }> {
     let purchase = this.inMemoryPurchases.find(
       (p) => p.id === purchaseId || p.gatewayOrderId === gatewayOrderId || p.publicReference === purchaseId
@@ -717,41 +526,21 @@ export class PricingService {
       throw new Error(`Purchase record not found for ID "${purchaseId}"`);
     }
 
-    // Gateway-specific verification:
-    if (purchase.gateway === 'CASHFREE') {
-      if (isWebhookVerified) {
-        // Authenticated and verified via cryptographic signed Cashfree webhook
-      } else if (cashfreeService.isConfigured()) {
-        const verification = await cashfreeService.verifyOrderPayment(
-          gatewayOrderId || purchase.gatewayOrderId || '',
-          purchase.amountMinorUnits / 100
-        );
-        if (!verification.verified) {
-          throw new Error(
-            `Payment verification failed with Cashfree: ${verification.message || 'Payment not verified'}`
-          );
-        }
-        if (verification.cfPaymentId) {
-          gatewayPaymentId = verification.cfPaymentId;
-        }
+    // Cryptographic HMAC-SHA256 signature verification when secret is configured
+    const keySecret = process.env.RAZORPAY_KEY_SECRET;
+    if (keySecret) {
+      if (!razorpaySignature) {
+        throw new Error('Cryptographic signature verification failed: signature is required when gateway secret is configured.');
       }
-    } else {
-      // Cryptographic HMAC-SHA256 signature verification for Razorpay when secret is configured
-      const keySecret = process.env.RAZORPAY_KEY_SECRET;
-      if (keySecret) {
-        if (!razorpaySignature) {
-          throw new Error('Cryptographic signature verification failed: signature is required when gateway secret is configured.');
-        }
-        const orderIdToVerify = gatewayOrderId || purchase.gatewayOrderId || '';
-        const hmac = crypto.createHmac('sha256', keySecret);
-        hmac.update(`${orderIdToVerify}|${gatewayPaymentId}`);
-        const expectedSignature = hmac.digest('hex');
-        const isValid =
-          expectedSignature.length === razorpaySignature.length &&
-          crypto.timingSafeEqual(Buffer.from(expectedSignature), Buffer.from(razorpaySignature));
-        if (!isValid) {
-          throw new Error('Cryptographic signature verification failed: signature mismatch.');
-        }
+      const orderIdToVerify = gatewayOrderId || purchase.gatewayOrderId || '';
+      const hmac = crypto.createHmac('sha256', keySecret);
+      hmac.update(`${orderIdToVerify}|${gatewayPaymentId}`);
+      const expectedSignature = hmac.digest('hex');
+      const isValid =
+        expectedSignature.length === razorpaySignature.length &&
+        crypto.timingSafeEqual(Buffer.from(expectedSignature), Buffer.from(razorpaySignature));
+      if (!isValid) {
+        throw new Error('Cryptographic signature verification failed: signature mismatch.');
       }
     }
 
@@ -821,51 +610,14 @@ export class PricingService {
   }
 
   public async failPurchasePayment(purchaseId: string, reason?: string): Promise<PricingPurchaseEntity> {
-    let purchase = this.inMemoryPurchases.find((p) => p.id === purchaseId || p.gatewayOrderId === purchaseId);
-    if (!purchase && this.prisma && this.dbConnected) {
-      try {
-        const found = await (this.prisma as any).pricingPurchase.findFirst({
-          where: {
-            OR: [
-              { id: purchaseId },
-              { gatewayOrderId: purchaseId },
-              { publicReference: purchaseId },
-            ],
-          },
-        });
-        if (found) {
-          purchase = {
-            id: found.id,
-            publicReference: found.publicReference,
-            userId: found.userId,
-            tierId: found.tierId,
-            tierCodeSnapshot: found.tierCodeSnapshot,
-            tierNameSnapshot: found.tierNameSnapshot,
-            amountMinorUnits: found.amountMinorUnits,
-            currency: found.currency,
-            status: found.status,
-            gateway: found.gateway,
-            gatewayOrderId: found.gatewayOrderId,
-            gatewayPaymentId: found.gatewayPaymentId,
-            leadName: found.leadName,
-            leadPhone: found.leadPhone,
-            leadEmail: found.leadEmail,
-            projectId: found.projectId,
-            projectSnapshot: found.projectSnapshot,
-            createdAt: found.createdAt?.toISOString?.() || String(found.createdAt),
-            updatedAt: found.updatedAt?.toISOString?.() || String(found.updatedAt),
-          };
-          this.inMemoryPurchases.push(purchase);
-        }
-      } catch {}
-    }
+    const purchase = this.inMemoryPurchases.find((p) => p.id === purchaseId || p.gatewayOrderId === purchaseId);
     if (!purchase) {
       throw new Error(`Purchase record not found for ID "${purchaseId}"`);
     }
     if (purchase.status !== 'PAID') {
       purchase.status = 'FAILED';
       purchase.updatedAt = new Date().toISOString();
-      if (this.prisma && this.dbConnected) {
+      if (this.prisma) {
         try {
           await (this.prisma as any).pricingPurchase.update({
             where: { id: purchase.id },

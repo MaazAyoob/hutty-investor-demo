@@ -31,7 +31,6 @@ import {
   RefreshCw,
   Sparkles,
   Shield,
-  ShieldCheck,
   Download,
   Calendar,
   Check,
@@ -62,7 +61,6 @@ import {
   Percent,
   Zap,
   Coins,
-  Users,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -93,12 +91,8 @@ import { TestCalculatorSection } from './sections/TestCalculatorSection';
 import { FormulaLibrarySection } from './sections/FormulaLibrarySection';
 import { AdminConsultantsSection } from './consultation/AdminConsultantsSection';
 import { AdminConsultationsSection } from './consultation/AdminConsultationsSection';
-import { AdminProfessionalApplicationsSection } from './consultation/AdminProfessionalApplicationsSection';
 import { AdminPricingTiersSection } from './pricing/AdminPricingTiersSection';
 import { AdminPricingPurchasesSection } from './pricing/AdminPricingPurchasesSection';
-import { AdminLeadsSection } from './leads/AdminLeadsSection';
-import { AdminUsersSection } from './users/AdminUsersSection';
-import { isInvestorDemoEnabled } from '../../config/demoMode';
 
 export const AdminPage: React.FC = () => {
   const {
@@ -232,7 +226,6 @@ export const AdminPage: React.FC = () => {
 
   // Fetch initial data
   useEffect(() => {
-    if (isInvestorDemoEnabled()) return;
     fetchData();
     fetchPriceUpdates();
     fetchAnalytics();
@@ -418,43 +411,6 @@ export const AdminPage: React.FC = () => {
   };
 
   // Login Gate
-  if (isInvestorDemoEnabled()) {
-    return (
-      <div className="min-h-[75vh] flex items-center justify-center p-4 bg-[#F8F8F6]">
-        <div className="max-w-lg w-full p-8 bg-white border border-[#E3E8E2] rounded-3xl shadow-sm space-y-5 text-center">
-          <div className="w-14 h-14 bg-[#EBF3EF] text-[#1B3D34] rounded-2xl flex items-center justify-center mx-auto border border-[#D5E5DC]">
-            <Shield className="w-6 h-6 text-[#F28C28]" />
-          </div>
-          <div className="space-y-2">
-            <span className="inline-block text-[10px] font-mono font-bold uppercase tracking-wider bg-[#1B3D34] text-white px-2.5 py-0.5 rounded-full">
-              INVESTOR DEMO SECURITY
-            </span>
-            <h2 className="text-2xl font-black text-[#1B3D34] font-heading">
-              Admin Portal Disabled in Demo Mode
-            </h2>
-            <p className="text-xs sm:text-sm text-[#4B5563] leading-relaxed">
-              Privileged administrative controls, rate-master overrides, and production database operations are intentionally disabled in the standalone Investor Demo deployment.
-            </p>
-          </div>
-          <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
-            <a
-              href="/calculator"
-              className="hutty-btn-primary px-5 py-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2"
-            >
-              <span>Open 8-Step Calculator</span>
-            </a>
-            <a
-              href="/account"
-              className="px-5 py-2.5 rounded-xl border border-[#E3E8E2] text-xs font-bold text-[#1B3D34] hover:bg-[#F8F8F6] inline-flex items-center justify-center gap-2"
-            >
-              <span>View Demo Account</span>
-            </a>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   if (!isAuthenticated && !token) {
     return (
       <div className="min-h-[80vh] flex items-center justify-center p-4">
@@ -480,7 +436,6 @@ export const AdminPage: React.FC = () => {
             <div>
               <label className="text-[11px] font-bold text-slate-700 block mb-1">Admin Email</label>
               <input
-                id="admin-email-input"
                 type="email"
                 value={loginEmail}
                 onChange={(e) => setLoginEmail(e.target.value)}
@@ -492,7 +447,6 @@ export const AdminPage: React.FC = () => {
             <div>
               <label className="text-[11px] font-bold text-slate-700 block mb-1">Password</label>
               <input
-                id="admin-password-input"
                 type="password"
                 value={loginPassword}
                 onChange={(e) => setLoginPassword(e.target.value)}
@@ -501,28 +455,16 @@ export const AdminPage: React.FC = () => {
                 required
               />
             </div>
-            <Button id="admin-submit-btn" type="submit" isLoading={isLoading} className="w-full py-2.5 bg-[#1B3D34] hover:bg-[#142E27] text-white rounded-xl font-bold">
+            <Button type="submit" isLoading={isLoading} className="w-full py-2.5 bg-[#1B3D34] hover:bg-[#142E27] text-white rounded-xl font-bold">
               Sign In to Admin Portal
             </Button>
           </form>
 
-          <div className="pt-2 flex flex-col gap-2">
-            <button
-              id="admin-dev-quick-fill-btn"
-              type="button"
-              onClick={() => {
-                setLoginEmail('admin@hutty.in');
-                setLoginPassword('Admin@123456');
-                login('Admin@123456', 'admin@hutty.in');
-              }}
-              className="w-full py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold rounded-xl border border-emerald-200 transition-colors"
-            >
-              Demo Auto-Sign In (Admin@123456)
-            </button>
-            <div className="text-[11px] text-slate-400">
+          {import.meta.env.DEV && (
+            <div className="pt-2 text-[11px] text-slate-400">
               Preview access: <span className="font-mono text-slate-600">Admin@123456</span>
             </div>
-          </div>
+          )}
         </div>
       </div>
     );
@@ -636,8 +578,6 @@ export const AdminPage: React.FC = () => {
             { label: 'Formula Library & Visual Builder', section: 'formula-library' as AdminTab, group: 'Calculation' },
             { label: 'Test Residential Calculator', section: 'test-calculator' as AdminTab, group: 'Calculation' },
             { label: 'Version History & Rollback', section: 'versions-history' as AdminTab, group: 'Calculation' },
-            { label: 'Customer Leads & Enquiries', section: 'leads' as AdminTab, group: 'Leads' },
-            { label: 'Export Leads (CSV / XLSX)', section: 'leads' as AdminTab, group: 'Leads' },
           ];
 
           const searchResults = searchQuery.trim()
@@ -719,7 +659,6 @@ export const AdminPage: React.FC = () => {
               sections: [
                 { id: 'admin-consultants', label: 'Consultants' },
                 { id: 'admin-consultation-requests', label: 'Requests' },
-                { id: 'admin-professional-applications', label: 'Pro Applications' },
               ],
             },
             {
@@ -746,20 +685,6 @@ export const AdminPage: React.FC = () => {
                 { id: 'analytics', label: 'Analytics' },
                 { id: 'account', label: 'Account & Security' },
               ],
-            },
-            {
-              num: '08',
-              id: 'LEADS',
-              name: 'Leads & Enquiries',
-              icon: <Users className="w-3.5 h-3.5" />,
-              sections: [{ id: 'leads', label: 'Leads Management' }],
-            },
-            {
-              num: '09',
-              id: 'USERS',
-              name: 'User Management',
-              icon: <ShieldCheck className="w-3.5 h-3.5" />,
-              sections: [{ id: 'users', label: 'Customer Accounts' }],
             },
           ];
 
@@ -2374,17 +2299,10 @@ export const AdminPage: React.FC = () => {
       {/* 7. Consultation Management (Phase 1 MVP) */}
       {activeTab === 'admin-consultants' && <AdminConsultantsSection />}
       {activeTab === 'admin-consultation-requests' && <AdminConsultationsSection />}
-      {activeTab === 'admin-professional-applications' && <AdminProfessionalApplicationsSection />}
 
       {/* 8. Products & Pricing (Pricing Model V1) */}
       {activeTab === 'pricing-tiers' && <AdminPricingTiersSection />}
       {activeTab === 'pricing-purchases' && <AdminPricingPurchasesSection />}
-
-      {/* 9. Customer Leads Management & Export Engine */}
-      {activeTab === 'leads' && <AdminLeadsSection />}
-
-      {/* 10. Customer User Management & Account Security */}
-      {activeTab === 'users' && <AdminUsersSection />}
 
       {/* Legacy fallbacks */}
       {activeTab === 'parameters' && <ParametersTab />}

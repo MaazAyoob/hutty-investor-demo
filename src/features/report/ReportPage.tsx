@@ -9,6 +9,7 @@ import { useEntitlementStore } from '../../store/useEntitlementStore';
 import { usePricingStore } from '../../store/usePricingStore';
 import { PricingTierCode } from '../../types/pricing';
 import { UnlockReportModal } from '../../components/modals/UnlockReportModal';
+import { UnlockBasicPdfModal } from '../../components/modals/UnlockBasicPdfModal';
 import { CalculationTraceModal } from '../../components/modals/CalculationTraceModal';
 import { generateAndDownloadDetailedReportPdf, viewDetailedReportPdfInNewTab, generateAndDownloadBasicEstimatePdf } from './pdfService';
 import { isDevPdfTestingEnabled } from '../../config/devTesting';
@@ -17,7 +18,6 @@ import { formatCurrency } from '../../utils/cn';
 import { HuttyLogo } from '../../components/common/HuttyLogo';
 import { SEO } from '../../components/common/SEO';
 import { getApiUrl } from '../../config/api';
-import { isInvestorDemoEnabled } from '../../config/demoMode';
 
 export const ReportPage: React.FC = () => {
   const navigate = useNavigate();
@@ -34,12 +34,6 @@ export const ReportPage: React.FC = () => {
   const currentTier = getProjectTier(projectId);
   const isPremiumUnlocked = canAccessFeature('PREMIUM_COMPARISON', projectId) || currentTier === 'PREMIUM_1499';
   const devTestingActive = isDevPdfTestingEnabled();
-
-  const totalCost = budget.totalProjectCost || budget.directConstructionBudget || 0;
-  const materialCost = budget.directMaterialCost || Math.round(totalCost * 0.58);
-  const labourCost = budget.directLabourCost || Math.round(totalCost * 0.23);
-  const fixtureCost = budget.directFixtureCost || Math.round(totalCost * 0.11);
-  const commercialReserves = Math.max(0, totalCost - (materialCost + labourCost + fixtureCost));
 
   const [unlockModalTier, setUnlockModalTier] = useState<PricingTierCode>('DETAILED_ESTIMATE_499');
   const [showUnlockModal, setShowUnlockModal] = useState(false);
@@ -101,25 +95,23 @@ export const ReportPage: React.FC = () => {
 
     setIsGeneratingPdf(true);
     try {
-      // Server-authoritative entitlement verification (skipped in standalone Investor Demo mode)
-      if (!isInvestorDemoEnabled()) {
-        try {
-          const leadEmail = useReportStore.getState().leadInfo?.email || '';
-          const verifyRes = await fetch(
-            getApiUrl(`/api/v1/pricing/check-access?featureCode=FULL_PDF_REPORT&projectId=${encodeURIComponent(projectId)}&email=${encodeURIComponent(leadEmail)}`)
-          );
-          if (verifyRes.ok) {
-            const authData = await verifyRes.json();
-            if (authData && authData.allowed === false) {
-              revokeReportAccess(projectId);
-              setUnlockModalTier('DETAILED_ESTIMATE_499');
-              setShowUnlockModal(true);
-              return;
-            }
+      // Server-authoritative entitlement verification (do not trust localStorage alone)
+      try {
+        const leadEmail = useReportStore.getState().leadInfo?.email || '';
+        const verifyRes = await fetch(
+          getApiUrl(`/api/v1/pricing/check-access?featureCode=FULL_PDF_REPORT&projectId=${encodeURIComponent(projectId)}&email=${encodeURIComponent(leadEmail)}`)
+        );
+        if (verifyRes.ok) {
+          const authData = await verifyRes.json();
+          if (authData && authData.allowed === false) {
+            revokeReportAccess(projectId);
+            setUnlockModalTier('DETAILED_ESTIMATE_499');
+            setShowUnlockModal(true);
+            return;
           }
-        } catch {
-          // Network offline graceful fallback
         }
+      } catch {
+        // Network offline graceful fallback
       }
 
       await generateAndDownloadDetailedReportPdf({
@@ -144,24 +136,22 @@ export const ReportPage: React.FC = () => {
 
     setIsGeneratingBasicPdf(true);
     try {
-      // Server-authoritative entitlement verification (skipped in standalone Investor Demo mode)
-      if (!isInvestorDemoEnabled()) {
-        try {
-          const leadEmail = useReportStore.getState().leadInfo?.email || '';
-          const verifyRes = await fetch(
-            getApiUrl(`/api/v1/pricing/check-access?featureCode=BASIC_PDF_DOWNLOAD&projectId=${encodeURIComponent(projectId)}&email=${encodeURIComponent(leadEmail)}`)
-          );
-          if (verifyRes.ok) {
-            const authData = await verifyRes.json();
-            if (authData && authData.allowed === false) {
-              revokeBasicPdfAccess(projectId);
-              setShowBasicPdfModal(true);
-              return;
-            }
+      // Server-authoritative entitlement verification (do not trust localStorage alone)
+      try {
+        const leadEmail = useReportStore.getState().leadInfo?.email || '';
+        const verifyRes = await fetch(
+          getApiUrl(`/api/v1/pricing/check-access?featureCode=BASIC_PDF_DOWNLOAD&projectId=${encodeURIComponent(projectId)}&email=${encodeURIComponent(leadEmail)}`)
+        );
+        if (verifyRes.ok) {
+          const authData = await verifyRes.json();
+          if (authData && authData.allowed === false) {
+            revokeBasicPdfAccess(projectId);
+            setShowBasicPdfModal(true);
+            return;
           }
-        } catch {
-          // Network offline graceful fallback
         }
+      } catch {
+        // Network offline graceful fallback
       }
 
       await generateAndDownloadBasicEstimatePdf({
@@ -208,8 +198,8 @@ export const ReportPage: React.FC = () => {
       <div className="max-w-4xl mx-auto px-4 sm:px-6 space-y-6 text-left">
 
         {/* Top Control Bar (Hidden on print) */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 print:hidden">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center justify-between gap-4 print:hidden">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => navigate('/dashboard')}
@@ -229,17 +219,10 @@ export const ReportPage: React.FC = () => {
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => {
-                if (!isUnlocked) {
-                  setUnlockModalTier('DETAILED_ESTIMATE_499');
-                  setShowUnlockModal(true);
-                  return;
-                }
-                setShowTraceModal(true);
-              }}
+              onClick={() => setShowTraceModal(true)}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#E3E8E2] bg-white hover:bg-[rgba(27,61,52,0.04)] text-xs font-bold text-[#1B3D34] transition-colors cursor-pointer shadow-2xs"
             >
               <Calculator className="w-3.5 h-3.5 text-[#F28C28]" /> How Calculated
@@ -256,9 +239,18 @@ export const ReportPage: React.FC = () => {
                 </button>
                 <button
                   type="button"
+                  onClick={handleDownloadBasicPdf}
+                  disabled={isGeneratingBasicPdf}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#E3E8E2] bg-white hover:bg-[rgba(27,61,52,0.04)] text-xs font-bold text-[#1B3D34] transition-colors cursor-pointer shadow-2xs"
+                  title="Download concise 1-page summary PDF"
+                >
+                  <FileText className="w-3.5 h-3.5 text-[#1B3D34]" /> Basic PDF
+                </button>
+                <button
+                  type="button"
                   onClick={handleDownloadPdf}
                   disabled={isGeneratingPdf}
-                  className="hutty-btn-primary px-4 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  className="hutty-btn-primary px-4 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5 text-[#F28C28]" />
                   <span>{isGeneratingPdf ? 'Generating PDF...' : 'Download Detailed PDF'}</span>
@@ -302,6 +294,22 @@ export const ReportPage: React.FC = () => {
                 )}
                 <button
                   type="button"
+                  onClick={handleDownloadBasicPdf}
+                  disabled={isGeneratingBasicPdf}
+                  className="px-3.5 py-1.5 rounded-lg border border-[#1B3D34] bg-white hover:bg-[rgba(27,61,52,0.04)] text-xs font-bold text-[#1B3D34] flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                  title="Concise estimate summary in downloadable PDF format"
+                >
+                  <Download className="w-3.5 h-3.5 text-[#F28C28]" />
+                  <span>
+                    {isGeneratingBasicPdf
+                      ? 'Generating PDF...'
+                      : isBasicPdfUnlocked
+                      ? 'Download Basic Estimate PDF'
+                      : 'Download Basic Estimate PDF — ₹99'}
+                  </span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setShowUnlockModal(true)}
                   className="hutty-btn-primary px-4 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
                 >
@@ -321,9 +329,7 @@ export const ReportPage: React.FC = () => {
                 <ShieldCheck className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="text-xs font-bold text-[#1B3D34]">
-                  {isInvestorDemoEnabled() ? 'Demo detailed report is unlocked (Simulated).' : 'Your detailed report is ready.'}
-                </h3>
+                <h3 className="text-xs font-bold text-[#1B3D34]">Your detailed report is ready.</h3>
                 <p className="text-[11px] text-[#4B5563]">
                   All construction works, materials needed, and stage-by-stage cost schedules are fully unlocked.
                 </p>
@@ -353,10 +359,25 @@ export const ReportPage: React.FC = () => {
                 </span>
               </div>
               <p className="text-xs text-[#4B5563] leading-relaxed max-w-2xl">
-                Your full house configuration, estimated built-up area, and preliminary cost breakdown are visible below. Unlock the complete contractor-grade Detailed BOQ report for ₹499 to get work-wise quantities, material schedules, and downloadable PDF.
+                Your full house configuration, estimated built-up area, and preliminary cost breakdown are visible below. If you need a downloadable copy for your records, unlock the Basic Estimate PDF for ₹99, or get the complete contractor-grade Detailed BOQ for ₹499.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleDownloadBasicPdf}
+                disabled={isGeneratingBasicPdf}
+                className="px-3.5 py-2 rounded-xl border border-[#1B3D34] bg-white hover:bg-[rgba(27,61,52,0.04)] text-xs font-bold text-[#1B3D34] flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              >
+                <Download className="w-3.5 h-3.5 text-[#F28C28]" />
+                <span>
+                  {isGeneratingBasicPdf
+                    ? 'Generating...'
+                    : isBasicPdfUnlocked
+                    ? 'Download Basic Estimate PDF'
+                    : 'Download Basic Estimate PDF — ₹99'}
+                </span>
+              </button>
               <button
                 type="button"
                 onClick={() => setShowUnlockModal(true)}
@@ -387,43 +408,41 @@ export const ReportPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-end">
-            <div className="md:col-span-6 lg:col-span-6 space-y-1.5 min-w-0">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-6 items-end">
+            <div className="md:col-span-2 space-y-1">
               <span className="font-mono text-xs text-[#4B5563] block uppercase tracking-wider">
                 TOTAL ESTIMATED CONSTRUCTION BUDGET
               </span>
               <div className="arch-stat-hero text-[#1B3D34]">
                 {formatCurrency(budget.totalProjectCost || budget.directConstructionBudget)}
               </div>
-              <p className="text-xs text-[#4B5563] max-w-lg">
+              <p className="text-xs text-[#4B5563]">
                 Includes civil structural frame, material finishes, MEP services, and verified statutory margins.
               </p>
             </div>
 
-            <div className="md:col-span-6 lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-4 w-full">
-              <div className="space-y-1 p-4 bg-[#F8F8F6] rounded-2xl border border-[#E3E8E2] min-w-0">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-[#4B5563] block">
-                  GROSS BUILT-UP AREA
-                </span>
-                <span className="text-xl sm:text-2xl font-black text-[#1B3D34] font-heading block tabular-nums">
-                  {area.totalBUASqFt.toLocaleString()} <span className="text-xs font-normal text-[#4B5563]">sq.ft</span>
-                </span>
-                <span className="text-[11px] font-mono text-[#1B3D34] block whitespace-nowrap">
-                  Effective: ₹{(budget.costPerSqFt || budget.directCostPerSqFt).toLocaleString()} / sq.ft
-                </span>
-              </div>
+            <div className="space-y-1 p-4 bg-[#F8F8F6] rounded-2xl border border-[#E3E8E2]">
+              <span className="font-mono text-[10px] uppercase tracking-wider text-[#4B5563] block">
+                GROSS BUILT-UP AREA
+              </span>
+              <span className="text-2xl font-black text-[#1B3D34] font-heading block tabular-nums">
+                {area.totalBUASqFt.toLocaleString()} <span className="text-xs font-normal text-[#4B5563]">sq.ft</span>
+              </span>
+              <span className="text-[11px] font-mono text-[#1B3D34]">
+                Effective: ₹{(budget.costPerSqFt || budget.directCostPerSqFt).toLocaleString()} / sq.ft
+              </span>
+            </div>
 
-              <div className="space-y-1 p-4 bg-[#F8F8F6] rounded-2xl border border-[#E3E8E2] min-w-0">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-[#4B5563] block">
-                  ESTIMATED TIMELINE
-                </span>
-                <span className="text-xl sm:text-2xl font-black text-[#1B3D34] font-heading block tabular-nums">
-                  {timeline.totalMonths} <span className="text-xs font-normal text-[#4B5563]">Months</span>
-                </span>
-                <span className="text-[11px] font-mono text-[#F28C28] font-bold block whitespace-nowrap">
-                  {specificationTier?.toUpperCase() || 'PREMIUM'} STANDARDS
-                </span>
-              </div>
+            <div className="space-y-1 p-4 bg-[#F8F8F6] rounded-2xl border border-[#E3E8E2]">
+              <span className="font-mono text-[10px] uppercase tracking-wider text-[#4B5563] block">
+                ESTIMATED TIMELINE
+              </span>
+              <span className="text-2xl font-black text-[#1B3D34] font-heading block tabular-nums">
+                {timeline.totalMonths} <span className="text-xs font-normal text-[#4B5563]">Months</span>
+              </span>
+              <span className="text-[11px] font-mono text-[#F28C28] font-bold">
+                {specificationTier?.toUpperCase() || 'PREMIUM'} STANDARDS
+              </span>
             </div>
           </div>
         </div>
@@ -497,135 +516,138 @@ export const ReportPage: React.FC = () => {
               </div>
             </div>
 
-            {/* High-Level Cost Distribution Summary (Basic PDF Content Boundary) */}
-            <div className="space-y-2 pt-2">
-              <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#4B5563] block">
-                High-Level Cost Distribution
-              </span>
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
-                <div className="p-3 bg-[rgba(27,61,52,0.04)] rounded-xl border border-[rgba(27,61,52,0.12)]">
-                  <span className="text-[#4B5563] block text-[11px]">1. Construction Materials</span>
-                  <span className="text-sm font-bold text-[#1B3D34] font-mono">{formatCurrency(materialCost)}</span>
-                  <span className="text-[10px] text-[#6B7280] block mt-0.5">Cement, steel, sand &amp; blocks</span>
-                </div>
-                <div className="p-3 bg-[rgba(27,61,52,0.04)] rounded-xl border border-[rgba(27,61,52,0.12)]">
-                  <span className="text-[#4B5563] block text-[11px]">2. Trade Labour</span>
-                  <span className="text-sm font-bold text-[#1B3D34] font-mono">{formatCurrency(labourCost)}</span>
-                  <span className="text-[10px] text-[#6B7280] block mt-0.5">RCC framing, masonry &amp; trades</span>
-                </div>
-                <div className="p-3 bg-[rgba(27,61,52,0.04)] rounded-xl border border-[rgba(27,61,52,0.12)]">
-                  <span className="text-[#4B5563] block text-[11px]">3. Fixtures &amp; Finishes</span>
-                  <span className="text-sm font-bold text-[#1B3D34] font-mono">{formatCurrency(fixtureCost)}</span>
-                  <span className="text-[10px] text-[#6B7280] block mt-0.5">Doors, windows, tiles &amp; MEP</span>
-                </div>
-                <div className="p-3 bg-[rgba(27,61,52,0.04)] rounded-xl border border-[rgba(27,61,52,0.12)]">
-                  <span className="text-[#4B5563] block text-[11px]">4. Commercial Reserves</span>
-                  <span className="text-sm font-bold text-[#1B3D34] font-mono">{formatCurrency(commercialReserves)}</span>
-                  <span className="text-[10px] text-[#6B7280] block mt-0.5">Prelims, margin &amp; contingency</span>
-                </div>
+            {/* Direct Cost Components Breakup */}
+            <div className="grid grid-cols-3 gap-3 pt-2 text-xs">
+              <div className="p-3 bg-[rgba(27,61,52,0.04)] rounded-xl border border-[rgba(27,61,52,0.12)]">
+                <span className="text-[#4B5563] block text-[11px]">1. Materials (What We Consume)</span>
+                <span className="text-sm font-bold text-[#1B3D34] font-mono">{formatCurrency(budget.directMaterialCost)}</span>
+              </div>
+              <div className="p-3 bg-[rgba(27,61,52,0.04)] rounded-xl border border-[rgba(27,61,52,0.12)]">
+                <span className="text-[#4B5563] block text-[11px]">2. Fixtures (What We Install)</span>
+                <span className="text-sm font-bold text-[#1B3D34] font-mono">{formatCurrency(budget.directFixtureCost)}</span>
+              </div>
+              <div className="p-3 bg-[rgba(27,61,52,0.04)] rounded-xl border border-[rgba(27,61,52,0.12)]">
+                <span className="text-[#4B5563] block text-[11px]">3. Labour (Civil &amp; Finishing)</span>
+                <span className="text-sm font-bold text-[#1B3D34] font-mono">{formatCurrency(budget.directLabourCost)}</span>
               </div>
             </div>
           </section>
 
-          {/* ── PAID DETAILED REPORT DELIVERABLES (GATED BY isUnlocked) ── */}
-          {isUnlocked ? (
-            <>
-              {/* 2. Key Quantities Summary */}
-              <section className="space-y-3">
-                <div className="flex items-center justify-between border-b border-[#E3E8E2] pb-1.5">
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-[#1B3D34] font-heading">
-                    2. Key Structural Quantities
+          {/* 3. Key Quantities Summary (Free Preview) */}
+          <section className="space-y-3">
+            <div className="flex items-center justify-between border-b border-[#E3E8E2] pb-1.5">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-[#1B3D34] font-heading">
+                2. Key Structural Quantities
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowTraceModal(true)}
+                className="text-[11px] font-bold text-[#F28C28] hover:underline cursor-pointer flex items-center gap-1"
+              >
+                <Sparkles className="w-3 h-3" /> Inspect calculation trace
+              </button>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 bg-[#F8F8F6] rounded-xl border border-[#E3E8E2]">
+                <span className="text-[#4B5563] block">Structural Steel</span>
+                <span className="text-sm font-bold text-[#1B3D34] font-mono">{quantities.steelTonnes} Tonnes</span>
+              </div>
+              <div className="p-3 bg-[#F8F8F6] rounded-xl border border-[#E3E8E2]">
+                <span className="text-[#4B5563] block">Portland Cement</span>
+                <span className="text-sm font-bold text-[#1B3D34] font-mono">{quantities.cementBags?.toLocaleString()} Bags</span>
+              </div>
+              <div className="p-3 bg-[#F8F8F6] rounded-xl border border-[#E3E8E2]">
+                <span className="text-[#4B5563] block">Total RCC Concrete</span>
+                <span className="text-sm font-bold text-[#1B3D34] font-mono">{quantities.rccConcreteTotalCuM || 0} m³</span>
+              </div>
+              <div className="p-3 bg-[#F8F8F6] rounded-xl border border-[#E3E8E2]">
+                <span className="text-[#4B5563] block">Block Wall Coverage</span>
+                <span className="text-sm font-bold text-[#1B3D34] font-mono">{(quantities.blockWallCoverageSqFt || quantities.netWallAreaSqFt)?.toLocaleString()} sq.ft</span>
+                <span className="text-[10px] text-[#4B5563] block">{quantities.masonryUnitsCount?.toLocaleString()} Nos</span>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs pt-1">
+              <div className="p-2.5 bg-[rgba(27,61,52,0.02)] rounded-lg border border-[#E3E8E2]/80">
+                <span className="text-[10px] text-[#6B7280] block uppercase tracking-wider font-semibold">Footing Concrete</span>
+                <span className="text-xs font-bold text-[#1B3D34] font-mono">{quantities.footingConcreteCuM || 0} m³</span>
+              </div>
+              <div className="p-2.5 bg-[rgba(27,61,52,0.02)] rounded-lg border border-[#E3E8E2]/80">
+                <span className="text-[10px] text-[#6B7280] block uppercase tracking-wider font-semibold">Column Concrete</span>
+                <span className="text-xs font-bold text-[#1B3D34] font-mono">{quantities.columnConcreteCuM || 0} m³</span>
+              </div>
+              <div className="p-2.5 bg-[rgba(27,61,52,0.02)] rounded-lg border border-[#E3E8E2]/80">
+                <span className="text-[10px] text-[#6B7280] block uppercase tracking-wider font-semibold">Slab Concrete</span>
+                <span className="text-xs font-bold text-[#1B3D34] font-mono">{quantities.slabConcreteCuM || 0} m³</span>
+              </div>
+              <div className="p-2.5 bg-[rgba(27,61,52,0.02)] rounded-lg border border-[#E3E8E2]/80">
+                <span className="text-[10px] text-[#6B7280] block uppercase tracking-wider font-semibold">Sand &amp; Aggregates</span>
+                <span className="text-xs font-bold text-[#1B3D34] font-mono">{((quantities.mSandCuFt || 0) + (quantities.pSandCuFt || 0) + (quantities.coarseAggregateCuFt || 0))?.toLocaleString()} CFT</span>
+              </div>
+            </div>
+          </section>
+
+          {/* ── SECTION 01: WHAT WE BUILD (Works BOQ) ── */}
+          {Array.isArray(boq) && boq.length > 0 && (
+            <section className="space-y-4">
+              <div className="flex items-center justify-between border-b-2 border-[#1B3D34] pb-2">
+                <div className="flex items-center gap-3">
+                  <span className="font-mono text-xl font-black text-[#F28C28]">01</span>
+                  <h2 className="text-base font-extrabold uppercase tracking-wider text-[#1B3D34] font-heading">
+                    WHAT WE BUILD &bull; CONSTRUCTION WORKS BOQ
                   </h2>
+                </div>
+                <span className="text-xs text-[#4B5563] font-mono font-bold">{boq.length} Line Items</span>
+              </div>
+              
+              <div className="overflow-x-auto -mx-2 px-2 sm:mx-0 sm:px-0">
+                <table className="w-full text-left text-xs border-collapse min-w-[560px]">
+                <thead>
+                  <tr className="border-b border-[#E3E8E2] text-[#687770] font-mono">
+                    <th className="py-2.5 font-bold uppercase w-10">Sl</th>
+                    <th className="py-2.5 font-bold uppercase">Activity / Work Description</th>
+                    <th className="py-2.5 font-bold uppercase text-right">Quantity</th>
+                    <th className="py-2.5 font-bold uppercase text-right">Rate</th>
+                    <th className="py-2.5 font-bold uppercase text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E3E8E2]">
+                  {(isUnlocked ? boq : boq.slice(0, 4)).map((item) => (
+                    <tr key={item.code || item.slNo} className="hover:bg-[#F8F8F6]/60 transition-colors">
+                      <td className="py-2.5 font-mono text-[#687770]">{item.slNo}</td>
+                      <td className="py-2.5 text-[#172722] font-medium">
+                        {item.description}
+                        <span className="block text-[10px] text-[#687770] font-normal">{item.brand} &bull; {item.remarks}</span>
+                      </td>
+                      <td className="py-2.5 text-right text-[#687770] font-mono whitespace-nowrap">{item.quantity} {item.unit}</td>
+                      <td className="py-2.5 text-right text-[#687770] font-mono whitespace-nowrap">₹{item.unitRate.toLocaleString()}</td>
+                      <td className="py-2.5 text-right font-bold text-[#172722] font-mono whitespace-nowrap">{formatCurrency(item.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              </div>
+
+              {/* Free Teaser for Remaining Items */}
+              {!isUnlocked && boq.length > 4 && (
+                <div className="py-3.5 px-4 bg-[#F8F8F6] border border-dashed border-[#1B3D34]/30 rounded-2xl flex items-center justify-between text-xs">
+                  <span className="text-[#4B5563] font-medium">
+                    + {boq.length - 4} additional detailed work line items locked in free estimate preview
+                  </span>
                   <button
-                    type="button"
-                    onClick={() => setShowTraceModal(true)}
-                    className="text-[11px] font-bold text-[#F28C28] hover:underline cursor-pointer flex items-center gap-1"
+                    onClick={() => setShowUnlockModal(true)}
+                    className="text-xs font-bold text-[#1B3D34] hover:underline flex items-center gap-1 cursor-pointer"
                   >
-                    <Sparkles className="w-3 h-3" /> Inspect calculation trace
+                    <Lock className="w-3.5 h-3.5 text-[#F28C28]" />
+                    <span>Unlock Full Works BOQ &rarr;</span>
                   </button>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                  <div className="p-3 bg-[#F8F8F6] rounded-xl border border-[#E3E8E2]">
-                    <span className="text-[#4B5563] block">Structural Steel</span>
-                    <span className="text-sm font-bold text-[#1B3D34] font-mono">{quantities.steelTonnes} Tonnes</span>
-                  </div>
-                  <div className="p-3 bg-[#F8F8F6] rounded-xl border border-[#E3E8E2]">
-                    <span className="text-[#4B5563] block">Portland Cement</span>
-                    <span className="text-sm font-bold text-[#1B3D34] font-mono">{quantities.cementBags?.toLocaleString()} Bags</span>
-                  </div>
-                  <div className="p-3 bg-[#F8F8F6] rounded-xl border border-[#E3E8E2]">
-                    <span className="text-[#4B5563] block">Total RCC Concrete</span>
-                    <span className="text-sm font-bold text-[#1B3D34] font-mono">{quantities.rccConcreteTotalCuM || 0} m³</span>
-                  </div>
-                  <div className="p-3 bg-[#F8F8F6] rounded-xl border border-[#E3E8E2]">
-                    <span className="text-[#4B5563] block">Block Wall Coverage</span>
-                    <span className="text-sm font-bold text-[#1B3D34] font-mono">{(quantities.blockWallCoverageSqFt || quantities.netWallAreaSqFt)?.toLocaleString()} sq.ft</span>
-                    <span className="text-[10px] text-[#4B5563] block">{quantities.masonryUnitsCount?.toLocaleString()} Nos</span>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs pt-1">
-                  <div className="p-2.5 bg-[rgba(27,61,52,0.02)] rounded-lg border border-[#E3E8E2]/80">
-                    <span className="text-[10px] text-[#6B7280] block uppercase tracking-wider font-semibold">Footing Concrete</span>
-                    <span className="text-xs font-bold text-[#1B3D34] font-mono">{quantities.footingConcreteCuM || 0} m³</span>
-                  </div>
-                  <div className="p-2.5 bg-[rgba(27,61,52,0.02)] rounded-lg border border-[#E3E8E2]/80">
-                    <span className="text-[10px] text-[#6B7280] block uppercase tracking-wider font-semibold">Column Concrete</span>
-                    <span className="text-xs font-bold text-[#1B3D34] font-mono">{quantities.columnConcreteCuM || 0} m³</span>
-                  </div>
-                  <div className="p-2.5 bg-[rgba(27,61,52,0.02)] rounded-lg border border-[#E3E8E2]/80">
-                    <span className="text-[10px] text-[#6B7280] block uppercase tracking-wider font-semibold">Slab Concrete</span>
-                    <span className="text-xs font-bold text-[#1B3D34] font-mono">{quantities.slabConcreteCuM || 0} m³</span>
-                  </div>
-                  <div className="p-2.5 bg-[rgba(27,61,52,0.02)] rounded-lg border border-[#E3E8E2]/80">
-                    <span className="text-[10px] text-[#6B7280] block uppercase tracking-wider font-semibold">Sand &amp; Aggregates</span>
-                    <span className="text-xs font-bold text-[#1B3D34] font-mono">{((quantities.mSandCuFt || 0) + (quantities.pSandCuFt || 0) + (quantities.coarseAggregateCuFt || 0))?.toLocaleString()} CFT</span>
-                  </div>
-                </div>
-              </section>
-
-              {/* ── SECTION 01: WHAT WE BUILD (Works BOQ) ── */}
-              {Array.isArray(boq) && boq.length > 0 && (
-                <section className="space-y-4">
-                  <div className="flex items-center justify-between border-b-2 border-[#1B3D34] pb-2">
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono text-xl font-black text-[#F28C28]">01</span>
-                      <h2 className="text-base font-extrabold uppercase tracking-wider text-[#1B3D34] font-heading">
-                        WHAT WE BUILD &bull; CONSTRUCTION WORKS BOQ
-                      </h2>
-                    </div>
-                    <span className="text-xs text-[#4B5563] font-mono font-bold">{boq.length} Line Items</span>
-                  </div>
-                  
-                  <div className="overflow-x-auto -mx-2 px-2 sm:mx-0 sm:px-0">
-                    <table className="w-full text-left text-xs border-collapse min-w-[560px]">
-                      <thead>
-                        <tr className="border-b border-[#E3E8E2] text-[#687770] font-mono">
-                          <th className="py-2.5 font-bold uppercase w-10">Sl</th>
-                          <th className="py-2.5 font-bold uppercase">Activity / Work Description</th>
-                          <th className="py-2.5 font-bold uppercase text-right">Quantity</th>
-                          <th className="py-2.5 font-bold uppercase text-right">Rate</th>
-                          <th className="py-2.5 font-bold uppercase text-right">Amount</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#E3E8E2]">
-                        {boq.map((item) => (
-                          <tr key={item.code || item.slNo} className="hover:bg-[#F8F8F6]/60 transition-colors">
-                            <td className="py-2.5 font-mono text-[#687770]">{item.slNo}</td>
-                            <td className="py-2.5 text-[#172722] font-medium">
-                              {item.description}
-                              <span className="block text-[10px] text-[#687770] font-normal">{item.brand} &bull; {item.remarks}</span>
-                            </td>
-                            <td className="py-2.5 text-right text-[#687770] font-mono whitespace-nowrap">{item.quantity} {item.unit}</td>
-                            <td className="py-2.5 text-right text-[#687770] font-mono whitespace-nowrap">₹{item.unitRate.toLocaleString()}</td>
-                            <td className="py-2.5 text-right font-bold text-[#172722] font-mono whitespace-nowrap">{formatCurrency(item.amount)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
               )}
+            </section>
+          )}
 
+          {/* ── PAID REPORT SECTIONS (LOCKED OR UNLOCKED) ── */}
+          {isUnlocked ? (
+            <>
               {/* SECTION 02: WHAT WE CONSUME */}
               {Array.isArray(materialSchedule) && materialSchedule.length > 0 && (
                 <section className="space-y-4">
@@ -640,30 +662,30 @@ export const ReportPage: React.FC = () => {
                   </div>
                   <div className="overflow-x-auto -mx-2 px-2 sm:mx-0 sm:px-0">
                     <table className="w-full text-left text-xs border-collapse min-w-[560px]">
-                      <thead>
-                        <tr className="border-b border-[#E3E8E2] text-[#687770] font-mono">
-                          <th className="py-2.5 font-bold uppercase w-10">Sl</th>
-                          <th className="py-2.5 font-bold uppercase">Physical Material &amp; Brand</th>
-                          <th className="py-2.5 font-bold uppercase text-right">Quantity</th>
-                          <th className="py-2.5 font-bold uppercase text-right">Unit Rate</th>
-                          <th className="py-2.5 font-bold uppercase text-right">Total</th>
+                    <thead>
+                      <tr className="border-b border-[#E3E8E2] text-[#687770] font-mono">
+                        <th className="py-2.5 font-bold uppercase w-10">Sl</th>
+                        <th className="py-2.5 font-bold uppercase">Physical Material &amp; Brand</th>
+                        <th className="py-2.5 font-bold uppercase text-right">Quantity</th>
+                        <th className="py-2.5 font-bold uppercase text-right">Unit Rate</th>
+                        <th className="py-2.5 font-bold uppercase text-right">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E3E8E2]">
+                      {materialSchedule.map((mat) => (
+                        <tr key={mat.slNo} className="hover:bg-[#F8F8F6]/60 transition-colors">
+                          <td className="py-2.5 font-mono text-[#687770]">{mat.slNo}</td>
+                          <td className="py-2.5 text-[#172722] font-medium">
+                            {mat.material}
+                            <span className="block text-[10px] text-[#687770] font-normal">{mat.brand} &bull; {mat.specification}</span>
+                          </td>
+                          <td className="py-2.5 text-right text-[#687770] font-mono whitespace-nowrap">{mat.quantity.toLocaleString()} {mat.unit}</td>
+                          <td className="py-2.5 text-right text-[#687770] font-mono whitespace-nowrap">₹{mat.unitRate.toLocaleString()}</td>
+                          <td className="py-2.5 text-right font-bold text-[#172722] font-mono whitespace-nowrap">{formatCurrency(mat.amount)}</td>
                         </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#E3E8E2]">
-                        {materialSchedule.map((mat) => (
-                          <tr key={mat.slNo} className="hover:bg-[#F8F8F6]/60 transition-colors">
-                            <td className="py-2.5 font-mono text-[#687770]">{mat.slNo}</td>
-                            <td className="py-2.5 text-[#172722] font-medium">
-                              {mat.material}
-                              <span className="block text-[10px] text-[#687770] font-normal">{mat.brand} &bull; {mat.specification}</span>
-                            </td>
-                            <td className="py-2.5 text-right text-[#687770] font-mono whitespace-nowrap">{mat.quantity.toLocaleString()} {mat.unit}</td>
-                            <td className="py-2.5 text-right text-[#687770] font-mono whitespace-nowrap">₹{mat.unitRate.toLocaleString()}</td>
-                            <td className="py-2.5 text-right font-bold text-[#172722] font-mono whitespace-nowrap">{formatCurrency(mat.amount)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                      ))}
+                    </tbody>
+                  </table>
                   </div>
                 </section>
               )}
@@ -682,32 +704,32 @@ export const ReportPage: React.FC = () => {
                   </div>
                   <div className="overflow-x-auto -mx-2 px-2 sm:mx-0 sm:px-0">
                     <table className="w-full text-left text-xs border-collapse min-w-[560px]">
-                      <thead>
-                        <tr className="border-b border-[#E3E8E2] text-[#687770] font-mono">
-                          <th className="py-2.5 font-bold uppercase w-10">Sl</th>
-                          <th className="py-2.5 font-bold uppercase">Installed Fixture / Equipment</th>
-                          <th className="py-2.5 font-bold uppercase">Location</th>
-                          <th className="py-2.5 font-bold uppercase text-right">Quantity</th>
-                          <th className="py-2.5 font-bold uppercase text-right">Rate</th>
-                          <th className="py-2.5 font-bold uppercase text-right">Amount</th>
+                    <thead>
+                      <tr className="border-b border-[#E3E8E2] text-[#687770] font-mono">
+                        <th className="py-2.5 font-bold uppercase w-10">Sl</th>
+                        <th className="py-2.5 font-bold uppercase">Installed Fixture / Equipment</th>
+                        <th className="py-2.5 font-bold uppercase">Location</th>
+                        <th className="py-2.5 font-bold uppercase text-right">Quantity</th>
+                        <th className="py-2.5 font-bold uppercase text-right">Rate</th>
+                        <th className="py-2.5 font-bold uppercase text-right">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E3E8E2]">
+                      {fixtureSchedule.map((fix) => (
+                        <tr key={fix.slNo} className="hover:bg-[#F8F8F6]/60 transition-colors">
+                          <td className="py-2.5 font-mono text-[#687770]">{fix.slNo}</td>
+                          <td className="py-2.5 text-[#172722] font-medium">
+                            {fix.item}
+                            <span className="block text-[10px] text-[#687770] font-normal">{fix.brand} &bull; {fix.specification}</span>
+                          </td>
+                          <td className="py-2.5 text-[#687770] text-[11px]">{fix.location}</td>
+                          <td className="py-2.5 text-right text-[#687770] font-mono whitespace-nowrap">{fix.quantity} {fix.unit}</td>
+                          <td className="py-2.5 text-right text-[#687770] font-mono whitespace-nowrap">₹{fix.unitRate.toLocaleString()}</td>
+                          <td className="py-2.5 text-right font-bold text-[#172722] font-mono whitespace-nowrap">{formatCurrency(fix.amount)}</td>
                         </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#E3E8E2]">
-                        {fixtureSchedule.map((fix) => (
-                          <tr key={fix.slNo} className="hover:bg-[#F8F8F6]/60 transition-colors">
-                            <td className="py-2.5 font-mono text-[#687770]">{fix.slNo}</td>
-                            <td className="py-2.5 text-[#172722] font-medium">
-                              {fix.item}
-                              <span className="block text-[10px] text-[#687770] font-normal">{fix.brand} &bull; {fix.specification}</span>
-                            </td>
-                            <td className="py-2.5 text-[#687770] text-[11px]">{fix.location}</td>
-                            <td className="py-2.5 text-right text-[#687770] font-mono whitespace-nowrap">{fix.quantity} {fix.unit}</td>
-                            <td className="py-2.5 text-right text-[#687770] font-mono whitespace-nowrap">₹{fix.unitRate.toLocaleString()}</td>
-                            <td className="py-2.5 text-right font-bold text-[#172722] font-mono whitespace-nowrap">{formatCurrency(fix.amount)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                      ))}
+                    </tbody>
+                  </table>
                   </div>
                 </section>
               )}
@@ -779,111 +801,78 @@ export const ReportPage: React.FC = () => {
                 <div className="space-y-2">
                   <div className="overflow-x-auto -mx-2 px-2 sm:mx-0 sm:px-0">
                     <table className="w-full text-left text-xs border-collapse min-w-[500px]">
-                      <thead>
-                        <tr className="border-b border-[#E3E8E2] text-[#687770] font-mono">
-                          <th className="py-2.5 font-bold uppercase">Trade Category</th>
-                          <th className="py-2.5 font-bold uppercase text-right">Amount (INR)</th>
-                          <th className="py-2.5 font-bold uppercase text-right">% of Total</th>
+                    <thead>
+                      <tr className="border-b border-[#E3E8E2] text-[#687770] font-mono">
+                        <th className="py-2.5 font-bold uppercase">Trade Category</th>
+                        <th className="py-2.5 font-bold uppercase text-right">Amount (INR)</th>
+                        <th className="py-2.5 font-bold uppercase text-right">% of Total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E3E8E2]">
+                      {budget.heads.map((head) => (
+                        <tr key={head.id} className="hover:bg-[#F8F8F6]/60 transition-colors">
+                          <td className="py-2.5 font-medium text-[#172722]">{head.name}</td>
+                          <td className="py-2.5 text-right font-bold text-[#172722] font-mono">{formatCurrency(head.allocatedAmount)}</td>
+                          <td className="py-2.5 text-right font-mono text-[#687770]">{head.percentage}%</td>
                         </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#E3E8E2]">
-                        {budget.heads.map((head) => (
-                          <tr key={head.id} className="hover:bg-[#F8F8F6]/60 transition-colors">
-                            <td className="py-2.5 font-medium text-[#172722]">{head.name}</td>
-                            <td className="py-2.5 text-right font-bold text-[#172722] font-mono">{formatCurrency(head.allocatedAmount)}</td>
-                            <td className="py-2.5 text-right font-mono text-[#687770]">{head.percentage}%</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                      <tfoot>
-                        <tr className="border-t-2 border-[#1B3D34] text-xs">
-                          <td className="py-3 font-black text-[#1B3D34] uppercase font-heading">Total Project Cost (All Inclusive)</td>
-                          <td className="py-3 text-right font-black text-[#1B3D34] font-mono text-sm">{formatCurrency(budget.totalProjectCost)}</td>
-                          <td className="py-3 text-right font-black text-[#1B3D34] font-mono text-sm">100.0%</td>
-                        </tr>
-                      </tfoot>
-                    </table>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr className="border-t-2 border-[#1B3D34] text-xs">
+                        <td className="py-3 font-black text-[#1B3D34] uppercase font-heading">Total Project Cost (All Inclusive)</td>
+                        <td className="py-3 text-right font-black text-[#1B3D34] font-mono text-sm">{formatCurrency(budget.totalProjectCost)}</td>
+                        <td className="py-3 text-right font-black text-[#1B3D34] font-mono text-sm">100.0%</td>
+                      </tr>
+                    </tfoot>
+                  </table>
                   </div>
                 </div>
               </section>
-
-              {/* 5. Milestone Payment Schedule */}
-              {Array.isArray(paymentPlan) && paymentPlan.length > 0 && (
-                <section className="space-y-3">
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-[#1B3D34] border-b border-[#E3E8E2] pb-1.5 font-heading">
-                    5. Payment Plan (Milestone Schedule)
-                  </h2>
-                  <div className="space-y-2">
-                    {paymentPlan.map((stage) => (
-                      <div key={stage.stage} className="p-3 bg-[#F8F8F6] rounded-xl border border-[#E3E8E2] flex items-center justify-between text-xs">
-                        <div>
-                          <span className="font-bold text-[#1B3D34] block">Stage {stage.stage}: {stage.title}</span>
-                          <span className="text-[10px] text-[#4B5563]">{stage.description}</span>
-                        </div>
-                        <div className="text-right">
-                          <span className="font-bold text-[#1B3D34] font-mono block">{formatCurrency(stage.amount)}</span>
-                          <span className="text-[10px] text-[#4B5563]">{stage.percentage}%</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              )}
             </>
           ) : (
-            /* Locked Teaser Banner for Detailed BOQ Deliverables */
+            /* Locked Teaser Banner for What Am I Paying For? */
             <div className="p-8 bg-[#F8F8F6] rounded-2xl border-2 border-dashed border-[#1B3D34]/30 space-y-6 text-center">
               <div className="space-y-2">
                 <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-[#F28C28] bg-white px-3 py-1 rounded-md border border-[#E3E8E2] inline-block">
-                  DETAILED DELIVERABLES &bull; ₹499
+                  WHAT AM I PAYING FOR? &bull; ₹499
                 </span>
                 <h3 className="text-xl sm:text-2xl font-extrabold text-[#1B3D34] font-heading">
-                  Want to see the complete contractor-grade bill of quantities?
+                  Want to know exactly where the money goes?
                 </h3>
                 <p className="text-xs sm:text-sm text-[#4B5563] max-w-lg mx-auto leading-relaxed">
-                  Unlock the full itemized Works BOQ, structural steel and cement schedules, doors and windows schedule, and milestone payment roadmap.
+                  Get your complete itemized construction cost &amp; BOQ report with physical material schedules, installed fixture lists, and contractor profit breakdowns.
                 </p>
               </div>
 
               {/* Teaser Points */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-left max-w-3xl mx-auto">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left max-w-xl mx-auto">
                 <div className="p-3.5 bg-white rounded-xl border border-[#E3E8E2] space-y-1">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-[#1B3D34]">
                     <FileText className="w-3.5 h-3.5 text-[#F28C28]" />
-                    <span>Section 01 &bull; Works BOQ</span>
+                    <span>Section B &bull; Materials</span>
                   </div>
-                  <p className="text-[10px] text-[#4B5563]">Itemized trade activities with verified quantities, unit rates, and totals.</p>
-                </div>
-                <div className="p-3.5 bg-white rounded-xl border border-[#E3E8E2] space-y-1">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#1B3D34]">
-                    <ShieldCheck className="w-3.5 h-3.5 text-[#F28C28]" />
-                    <span>Section 02 &bull; Materials</span>
-                  </div>
-                  <p className="text-[10px] text-[#4B5563]">Exact steel tonnage, cement bag counts, sand volumes &amp; masonry blocks.</p>
+                  <p className="text-[10px] text-[#4B5563]">Exact steel needed, cement bags, sand &amp; masonry block quantities.</p>
                 </div>
                 <div className="p-3.5 bg-white rounded-xl border border-[#E3E8E2] space-y-1">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-[#1B3D34]">
                     <Sparkles className="w-3.5 h-3.5 text-[#F28C28]" />
-                    <span>Section 03 &bull; Fixtures</span>
+                    <span>Section C &bull; Fixtures</span>
                   </div>
                   <p className="text-[10px] text-[#4B5563]">Door schedule, window areas, sanitary suites &amp; CPVC plumbing lengths.</p>
                 </div>
                 <div className="p-3.5 bg-white rounded-xl border border-[#E3E8E2] space-y-1">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-[#1B3D34]">
-                    <Calculator className="w-3.5 h-3.5 text-[#F28C28]" />
-                    <span>Section 04/05 &bull; Costs</span>
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#F28C28]" />
+                    <span>Section D &bull; Costs</span>
                   </div>
-                  <p className="text-[10px] text-[#4B5563]">Contractor margins, contingency, and milestone payment roadmap.</p>
+                  <p className="text-[10px] text-[#4B5563]">Contractor margins, architectural fees, contingency reserves &amp; GST.</p>
                 </div>
               </div>
 
               <div className="pt-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    setUnlockModalTier('DETAILED_ESTIMATE_499');
-                    setShowUnlockModal(true);
-                  }}
+                  onClick={() => setShowUnlockModal(true)}
                   className="hutty-btn-primary px-8 py-3.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs cursor-pointer inline-flex items-center gap-2"
                 >
                   <Lock className="w-4 h-4 text-[#F28C28]" />
@@ -926,6 +915,29 @@ export const ReportPage: React.FC = () => {
                 )}
               </div>
             </div>
+          )}
+
+          {/* Milestone Payment Schedule */}
+          {Array.isArray(paymentPlan) && paymentPlan.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-[#1B3D34] border-b border-[#E3E8E2] pb-1.5 font-heading">
+                5. Payment Plan (Milestone Schedule)
+              </h2>
+              <div className="space-y-2">
+                {paymentPlan.map((stage) => (
+                  <div key={stage.stage} className="p-3 bg-[#F8F8F6] rounded-xl border border-[#E3E8E2] flex items-center justify-between text-xs">
+                    <div>
+                      <span className="font-bold text-[#1B3D34] block">Stage {stage.stage}: {stage.title}</span>
+                      <span className="text-[10px] text-[#4B5563]">{stage.description}</span>
+                    </div>
+                    <div className="text-right">
+                      <span className="font-bold text-[#1B3D34] font-mono block">{formatCurrency(stage.amount)}</span>
+                      <span className="text-[10px] text-[#4B5563]">{stage.percentage}%</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
           )}
 
           {/* ── SECTION 05, 06, 07: PREMIUM DELIVERABLES (₹1,499) ── */}
@@ -1078,8 +1090,7 @@ export const ReportPage: React.FC = () => {
                 </div>
 
                 <div className="border border-[#E3E8E2] rounded-2xl overflow-hidden bg-white shadow-2xs">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs font-mono min-w-[560px]">
+                  <table className="w-full text-left text-xs font-mono">
                     <thead className="bg-[#F8F8F6] border-b border-[#E3E8E2] text-[10px] text-[#4B5563] uppercase">
                       <tr>
                         <th className="py-2.5 px-4">Finish Package</th>
@@ -1117,8 +1128,7 @@ export const ReportPage: React.FC = () => {
                     </tbody>
                   </table>
                 </div>
-              </div>
-            </section>
+              </section>
 
               {/* 07. Multi-Scenario Layout Comparison */}
               <section className="space-y-4">
@@ -1288,6 +1298,11 @@ export const ReportPage: React.FC = () => {
         isOpen={showUnlockModal}
         onClose={() => setShowUnlockModal(false)}
         initialTierCode={unlockModalTier}
+      />
+
+      <UnlockBasicPdfModal
+        isOpen={showBasicPdfModal}
+        onClose={() => setShowBasicPdfModal(false)}
       />
 
       <CalculationTraceModal

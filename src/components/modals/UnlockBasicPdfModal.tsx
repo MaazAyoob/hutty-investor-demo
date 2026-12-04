@@ -8,10 +8,6 @@ import { useWizardStore } from '../../store/useWizardStore';
 import { generateAndDownloadBasicEstimatePdf, viewBasicEstimatePdfInNewTab } from '../../features/report/pdfService';
 import { X, Check, Lock, Download, ShieldCheck, FileText, AlertCircle, Loader2 } from 'lucide-react';
 import { modalScaleVariant } from '../../animations/variants';
-import { persistProject, getCachedProjectId, setCachedProjectId } from '../../services/projectApi';
-import { useCustomerAuthStore } from '../../store/useCustomerAuthStore';
-import { normalizeIndianPhoneNumber } from '../../utils/phone';
-import { isInvestorDemoEnabled, recordDemoUnlock, DEMO_CUSTOMER_USER } from '../../config/demoMode';
 
 interface Props {
   isOpen: boolean;
@@ -25,21 +21,14 @@ export const UnlockBasicPdfModal: React.FC<Props> = ({
   onSuccess,
 }) => {
   const { grantBasicPdfAccess } = useEntitlementStore();
-  const {
-    initiatePurchase,
-    confirmPurchasePayment,
-    verifyCashfreePayment,
-    grantEntitlementsDirectly,
-    failPurchasePayment,
-  } = usePricingStore();
+  const { initiatePurchase, confirmPurchasePayment, grantEntitlementsDirectly, failPurchasePayment } = usePricingStore();
   const { result } = useCalculationStore();
   const { specificationTier } = useWizardStore();
   const { preparedFor, saveLeadInfo } = useReportStore();
 
-  const demoMode = isInvestorDemoEnabled();
-  const [name, setName] = useState(preparedFor || (demoMode ? DEMO_CUSTOMER_USER.name : ''));
-  const [phone, setPhone] = useState(demoMode ? '9876543210' : '');
-  const [email, setEmail] = useState(demoMode ? DEMO_CUSTOMER_USER.email : '');
+  const [name, setName] = useState(preparedFor || '');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [isCompleted, setIsCompleted] = useState(false);
   const [completedOrderRef, setCompletedOrderRef] = useState<string>('');
@@ -73,210 +62,32 @@ export const UnlockBasicPdfModal: React.FC<Props> = ({
     setFormError(null);
     setIsProcessing(true);
 
-    const authState = useCustomerAuthStore.getState();
-    const authUser = authState.user;
-    const leadName = (name.trim() || authUser?.name || 'Valued Homeowner').trim();
-    const leadPhone = (phone.trim() || authUser?.phone || '').trim();
-    const leadEmail = (email.trim() || authUser?.email || 'client@hutty.in').trim().toLowerCase();
-
-    const phoneNorm = normalizeIndianPhoneNumber(leadPhone);
-    if (!phoneNorm.isValid) {
-      setIsProcessing(false);
-      setFormError(phoneNorm.error || 'Please enter a valid 10-digit Indian mobile number.');
-      return;
-    }
+    const leadName = name.trim() || 'Valued Homeowner';
+    const leadPhone = phone.trim() || '9876543210';
+    const leadEmail = email.trim() || 'client@example.com';
 
     saveLeadInfo({
       name: leadName,
-      phone: phoneNorm.domestic,
+      phone: leadPhone,
       email: leadEmail,
     });
 
     try {
-      // Ensure project is persisted in PostgreSQL
-      let effectiveProjectId = getCachedProjectId();
-      if (!effectiveProjectId) {
-        try {
-          const wizard = useWizardStore.getState();
-          const persisted = await persistProject({
-            name: `${result.input?.houseType || wizard.houseType || 'Residential'} Estimate`,
-            leadName,
-            leadEmail,
-            leadPhone: phoneNorm.domestic,
-            city: wizard.city || 'Bangalore',
-            authority: wizard.authority || 'BBMP/BDA',
-            configuration: {
-              plotLength: wizard.plotLength,
-              plotWidth: wizard.plotWidth,
-              houseType: result.input?.houseType || wizard.houseType || 'Duplex',
-              floors: wizard.floors || 2,
-              parkingType: wizard.parkingType || 'Normal Ground',
-              rooms: wizard.rooms || {},
-              qualityTier: wizard.qualityTier || specificationTier || 'Premium',
-              materialBrands: wizard.materialBrands || {},
-            },
-            calculation: {
-              totalBUASqFt: result.area?.totalBUASqFt,
-              totalCostINR: result.budget?.totalProjectCost,
-              costPerSqFt: result.budget?.costPerSqFt,
-              steelTonnes: result.quantities?.steelTonnes || 0,
-              cementBags: result.quantities?.cementBags || 0,
-              concreteCuM: result.quantities?.totalStructuralConcreteCuM || result.quantities?.approxConcreteCuM || 0,
-              timelineMonths: result.timeline?.totalMonths || 12,
-              budgetBreakdown: result.budget || {},
-              quantitiesJson: result.quantities || {},
-            },
-          });
-          effectiveProjectId = persisted.id;
-          setCachedProjectId(persisted.id);
-        } catch (persistErr: any) {
-          setIsProcessing(false);
-          const raw = persistErr?.message || '';
-          if (raw.includes('401') || raw.includes('auth') || raw.includes('token') || raw.includes('login')) {
-            setFormError('Please sign in or create an account to save your project and complete purchase.');
-          } else {
-            setFormError('Unable to save your project before checkout. Please retry.');
-          }
-          return;
-        }
-      }
-
-      // ── INVESTOR DEMO MODE: Simulated unlock without payment gateway ──
-      if (import.meta.env?.VITE_INVESTOR_DEMO === 'true' || demoMode) {
-        const targetProjectId = effectiveProjectId || projectId;
-        const { reference } = recordDemoUnlock({
-          tierCode: 'BASIC_ESTIMATE_PDF',
-          tierLabel: 'Basic Estimate PDF',
-          featureCode: 'BASIC_PDF_DOWNLOAD',
-          projectId: targetProjectId,
-          projectName: `${result.input?.houseType || 'Residential'} Estimate`,
-          city: useWizardStore.getState().city || 'Bangalore',
-        });
-
-        setCompletedOrderRef(reference);
-        grantBasicPdfAccess(targetProjectId, reference);
-        grantEntitlementsDirectly('BASIC_ESTIMATE_PDF', targetProjectId, leadEmail, reference);
-        if (projectId && projectId !== targetProjectId) {
-          grantBasicPdfAccess(projectId, reference);
-          grantEntitlementsDirectly('BASIC_ESTIMATE_PDF', projectId, leadEmail, reference);
-        }
-
-        try {
-          await generateAndDownloadBasicEstimatePdf({
-            data: result,
-            projectName: `${result.input?.houseType || 'Residential'} Estimate`,
-            preparedFor: leadName,
-            specificationTier: specificationTier || 'Premium',
-          });
-        } catch (pdfErr) {
-          console.warn('Demo Basic PDF auto-download notification:', pdfErr);
-        }
-
-        setIsProcessing(false);
-        setIsCompleted(true);
-        if (onSuccess) onSuccess();
-        return;
-      }
-
-      if (import.meta.env?.VITE_INVESTOR_DEMO !== 'true') {
       // 1. Authoritative server purchase creation (enforces ₹99 / 9900 paise on server)
       const { purchase, requiresPayment, gatewayOrder } = await initiatePurchase({
         tierCode: 'BASIC_ESTIMATE_PDF',
         leadName,
         leadPhone,
         leadEmail,
-        projectId: effectiveProjectId || projectId,
+        projectId,
         projectSnapshot: {
           buaSqFt: result.area?.totalBUASqFt,
           totalCostINR: result.budget?.totalProjectCost,
           houseType: result.input?.houseType,
           productType: 'BASIC_ESTIMATE_PDF',
-          city: useWizardStore.getState().city || 'Bangalore',
-          authority: useWizardStore.getState().authority || 'BBMP/BDA',
-          floors: useWizardStore.getState().floors || 2,
-          qualityTier: specificationTier || 'Premium',
         },
         testBypassPayment: false,
       });
-
-      const targetProjectId = purchase.projectId || effectiveProjectId || projectId;
-
-      // 2. Cashfree Sandbox / Live Gateway Integration
-      if (requiresPayment && gatewayOrder?.gateway === 'CASHFREE') {
-        const paymentSessionId = gatewayOrder.paymentSessionId || (gatewayOrder as any).payment_session_id;
-
-        if (!paymentSessionId || paymentSessionId.startsWith('session_sandbox_') || paymentSessionId.includes('mock')) {
-          setIsProcessing(false);
-          setFormError('Payment gateway session could not be established. Please retry or contact support.');
-          return;
-        }
-
-        try {
-          if (!(window as any).Cashfree) {
-            await new Promise((resolve, reject) => {
-              const script = document.createElement('script');
-              script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js';
-              script.async = true;
-              script.onload = () => resolve(true);
-              script.onerror = () => reject(new Error('Failed to load Cashfree checkout script'));
-              document.head.appendChild(script);
-            });
-          }
-
-          const mode =
-            gatewayOrder.environment === 'PROD' || gatewayOrder.environment === 'PRODUCTION'
-              ? 'production'
-              : 'sandbox';
-          const cashfree = (window as any).Cashfree({ mode });
-
-          cashfree
-            .checkout({
-              paymentSessionId,
-              redirectTarget: '_modal',
-            })
-            .then(async (cfResult: any) => {
-              if (cfResult?.error) {
-                setIsProcessing(false);
-                setFormError(cfResult.error.message || 'Payment cancelled');
-                failPurchasePayment(purchase.id, cfResult.error.message);
-                return;
-              }
-              try {
-                await verifyCashfreePayment(purchase.id, gatewayOrder.orderId);
-                setCompletedOrderRef(purchase.publicReference);
-                grantBasicPdfAccess(targetProjectId, purchase.publicReference);
-                grantEntitlementsDirectly('BASIC_ESTIMATE_PDF', targetProjectId, leadEmail, purchase.publicReference);
-                if (projectId && projectId !== targetProjectId) {
-                  grantBasicPdfAccess(projectId, purchase.publicReference);
-                  grantEntitlementsDirectly('BASIC_ESTIMATE_PDF', projectId, leadEmail, purchase.publicReference);
-                }
-
-                try {
-                  await generateAndDownloadBasicEstimatePdf({
-                    data: result,
-                    projectName: `${result.input?.houseType || 'Residential'} Estimate`,
-                    preparedFor: leadName,
-                    specificationTier: specificationTier || 'Premium',
-                  });
-                } catch (pdfErr) {
-                  console.warn('Basic PDF auto-download notification:', pdfErr);
-                }
-
-                setIsProcessing(false);
-                setIsCompleted(true);
-                if (onSuccess) onSuccess();
-              } catch (verErr: any) {
-                setIsProcessing(false);
-                setFormError(verErr.message || 'Cashfree payment verification failed.');
-              }
-            });
-          return;
-        } catch (cfErr: any) {
-          setIsProcessing(false);
-          setFormError(cfErr.message || 'Cashfree checkout failed to initialize.');
-          return;
-        }
-      }
 
       const hasRazorpay = typeof (window as any).Razorpay !== 'undefined';
 
@@ -304,12 +115,8 @@ export const UnlockBasicPdfModal: React.FC<Props> = ({
                 response.razorpay_signature
               );
               setCompletedOrderRef(purchase.publicReference);
-              grantBasicPdfAccess(targetProjectId, purchase.publicReference);
-              grantEntitlementsDirectly('BASIC_ESTIMATE_PDF', targetProjectId, leadEmail, purchase.publicReference);
-              if (projectId && projectId !== targetProjectId) {
-                grantBasicPdfAccess(projectId, purchase.publicReference);
-                grantEntitlementsDirectly('BASIC_ESTIMATE_PDF', projectId, leadEmail, purchase.publicReference);
-              }
+              grantBasicPdfAccess(projectId, purchase.publicReference);
+              grantEntitlementsDirectly('BASIC_ESTIMATE_PDF', projectId, leadEmail, purchase.publicReference);
 
               try {
                 await generateAndDownloadBasicEstimatePdf({
@@ -349,12 +156,8 @@ export const UnlockBasicPdfModal: React.FC<Props> = ({
       }
 
       setCompletedOrderRef(purchase.publicReference);
-      grantBasicPdfAccess(targetProjectId, purchase.publicReference);
-      grantEntitlementsDirectly('BASIC_ESTIMATE_PDF', targetProjectId, leadEmail, purchase.publicReference);
-      if (projectId && projectId !== targetProjectId) {
-        grantBasicPdfAccess(projectId, purchase.publicReference);
-        grantEntitlementsDirectly('BASIC_ESTIMATE_PDF', projectId, leadEmail, purchase.publicReference);
-      }
+      grantBasicPdfAccess(projectId, purchase.publicReference);
+      grantEntitlementsDirectly('BASIC_ESTIMATE_PDF', projectId, leadEmail, purchase.publicReference);
 
       try {
         await generateAndDownloadBasicEstimatePdf({
@@ -370,21 +173,10 @@ export const UnlockBasicPdfModal: React.FC<Props> = ({
       setIsProcessing(false);
       setIsCompleted(true);
       if (onSuccess) onSuccess();
-      }
     } catch (err: any) {
       console.error('Checkout error:', err);
       setIsProcessing(false);
-      const raw = err?.message || '';
-      if (
-        raw.includes('Foreign key constraint') ||
-        raw.includes('DURABLE_STORAGE_WRITE_FAILED') ||
-        raw.includes('Prisma') ||
-        raw.includes('Project_ownerId_fkey')
-      ) {
-        setFormError('Unable to persist project ownership. Please ensure you are logged in and retry.');
-      } else {
-        setFormError(raw || 'Payment processing failed. Please check your network or retry.');
-      }
+      setFormError(err.message || 'Payment processing failed. Please check your network or retry.');
     }
   };
 
@@ -573,11 +365,6 @@ export const UnlockBasicPdfModal: React.FC<Props> = ({
                   </div>
 
                   <div className="pt-2">
-                    {demoMode && (
-                      <div className="mb-3 p-2.5 bg-[#EBF3EF] border border-[#D5E5DC] rounded-xl text-[11px] text-[#1B3D34]">
-                        <strong>Investor Demo Mode:</strong> Real payment is disabled. Simulating this unlock generates the Basic Estimate PDF locally at ₹0 charge.
-                      </div>
-                    )}
                     <button
                       type="submit"
                       disabled={isProcessing}
@@ -586,12 +373,7 @@ export const UnlockBasicPdfModal: React.FC<Props> = ({
                       {isProcessing ? (
                         <>
                           <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>{demoMode ? 'Generating Demo Basic PDF...' : 'Processing Secure Payment...'}</span>
-                        </>
-                      ) : demoMode ? (
-                        <>
-                          <FileText className="w-4 h-4 text-[#F28C28]" />
-                          <span>Simulate Unlock &amp; Download Basic PDF (Demo — ₹0)</span>
+                          <span>Processing Secure Payment...</span>
                         </>
                       ) : (
                         <>
@@ -602,7 +384,7 @@ export const UnlockBasicPdfModal: React.FC<Props> = ({
                     </button>
                     <div className="flex items-center justify-center gap-1.5 text-[10px] text-[#4B5563] mt-2">
                       <ShieldCheck className="w-3.5 h-3.5 text-[#1B3D34]" />
-                      <span>{demoMode ? 'Investor Demo • Simulated locally • No charge' : '256-bit encrypted checkout • Instant delivery'}</span>
+                      <span>256-bit encrypted checkout &bull; Instant delivery</span>
                     </div>
                   </div>
                 </form>
@@ -615,15 +397,13 @@ export const UnlockBasicPdfModal: React.FC<Props> = ({
                 </div>
                 <div className="space-y-1">
                   <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#F28C28]">
-                    {demoMode ? `DEMO UNLOCKED (₹0 CHARGED) • ${completedOrderRef}` : `PAYMENT CONFIRMED • ${completedOrderRef}`}
+                    PAYMENT CONFIRMED &bull; {completedOrderRef}
                   </span>
                   <h3 className="text-xl font-bold text-[#1B3D34] font-heading">
                     Basic Estimate PDF Unlocked!
                   </h3>
                   <p className="text-xs text-[#4B5563] max-w-sm mx-auto">
-                    {demoMode
-                      ? 'Simulated demo unlock completed with ₹0 charged. Your Basic Estimate PDF has been generated locally.'
-                      : 'Your payment of ₹99 was verified. Your Basic Estimate PDF has been generated and downloaded.'}
+                    Your payment of ₹99 was verified. Your Basic Estimate PDF has been generated and downloaded.
                   </p>
                 </div>
 

@@ -9,12 +9,8 @@ import {
   ConsultationRequest,
   ConsultationPayment,
   BookingSubmissionPayload,
-  ProfessionalApplication,
-  ProfessionalApplicationInput,
 } from '../types/consultation';
 import { consultationApi, BookingResponse, AdminConsultationsResponse } from '../services/consultationApi';
-import { useCustomerAuthStore } from './useCustomerAuthStore';
-import { isInvestorDemoEnabled, getDemoState, recordDemoConsultation } from '../config/demoMode';
 
 interface ConsultationState {
   // Discovery & Public Catalog
@@ -39,7 +35,6 @@ interface ConsultationState {
   // Admin State
   adminConsultants: Consultant[];
   adminRequests: ConsultationRequest[];
-  adminApplications: ProfessionalApplication[];
   adminStats: AdminConsultationsResponse['stats'];
   adminSelectedRequest: ConsultationRequest | null;
   isAdminLoading: boolean;
@@ -85,21 +80,6 @@ interface ConsultationState {
   ) => Promise<void>;
   addInternalNote: (requestId: string, note: string, token: string) => Promise<void>;
   clearAdminMessages: () => void;
-
-  // Actions — Professional Applications
-  submitProfessionalApplication: (payload: ProfessionalApplicationInput) => Promise<any>;
-  fetchAdminApplications: (params?: { status?: string; category?: string; search?: string }, token?: string) => Promise<void>;
-  reviewAdminApplication: (
-    id: string,
-    review: {
-      status: string;
-      adminReviewNotes?: string;
-      reviewerNotes?: string;
-      rejectionReason?: string;
-      reviewerEmail?: string;
-    },
-    token?: string
-  ) => Promise<void>;
 }
 
 import { CURATED_INITIAL_CONSULTANTS } from '../config/consultation';
@@ -127,7 +107,6 @@ export const useConsultationStore = create<ConsultationState>((set, get) => ({
   // Admin
   adminConsultants: CURATED_INITIAL_CONSULTANTS as unknown as Consultant[],
   adminRequests: [],
-  adminApplications: [],
   adminStats: {
     total: 0,
     paid: 0,
@@ -157,22 +136,6 @@ export const useConsultationStore = create<ConsultationState>((set, get) => ({
 
   fetchConsultants: async () => {
     set({ isLoading: true, error: null });
-    if (isInvestorDemoEnabled()) {
-      const { activeCategory, searchQuery, selectedCity } = get();
-      let list = [...(CURATED_INITIAL_CONSULTANTS as unknown as Consultant[])];
-      if (activeCategory && activeCategory !== 'ALL') {
-        list = list.filter((c) => c.category.toLowerCase() === activeCategory.toLowerCase());
-      }
-      if (selectedCity && selectedCity !== 'ALL') {
-        list = list.filter((c) => c.city.toLowerCase() === selectedCity.toLowerCase() || c.serviceAreas.some(a => a.toLowerCase().includes(selectedCity.toLowerCase())));
-      }
-      if (searchQuery && searchQuery.trim().length > 0) {
-        const q = searchQuery.toLowerCase().trim();
-        list = list.filter((c) => c.name.toLowerCase().includes(q) || c.title.toLowerCase().includes(q) || c.specializations.some(s => s.toLowerCase().includes(q)));
-      }
-      set({ consultants: list, isLoading: false, error: null });
-      return;
-    }
     try {
       const { activeCategory, searchQuery, selectedCity } = get();
       const data = await consultationApi.getConsultants({
@@ -180,7 +143,7 @@ export const useConsultationStore = create<ConsultationState>((set, get) => ({
         search: searchQuery,
         city: selectedCity,
       });
-      set({ consultants: Array.isArray(data) ? data : (CURATED_INITIAL_CONSULTANTS as unknown as Consultant[]), isLoading: false });
+      set({ consultants: data && data.length > 0 ? data : (CURATED_INITIAL_CONSULTANTS as unknown as Consultant[]), isLoading: false });
     } catch {
       // Graceful fallback to client-side curated catalog filtering
       const { activeCategory, searchQuery, selectedCity } = get();
@@ -218,101 +181,8 @@ export const useConsultationStore = create<ConsultationState>((set, get) => ({
 
   submitBooking: async (payload) => {
     set({ isSubmittingBooking: true, error: null });
-    if (isInvestorDemoEnabled()) {
-      const selected = get().selectedConsultant;
-      const demoRecord = recordDemoConsultation({
-        consultantName: selected?.name || 'Ar. Vikramaditya Rao',
-        consultantTitle: selected?.title || 'Principal Residential Architect',
-        consultantCategory: selected?.category || 'Architectural Design',
-        topic: payload.consultationTopic || 'Plan & Cost Review',
-        preferredDate: payload.preferredDate,
-        preferredTime: payload.preferredTime,
-      });
-      const nowIso = new Date().toISOString();
-      const simRequest: ConsultationRequest = {
-        id: demoRecord.id,
-        publicReference: demoRecord.publicReference,
-        userId: 'demo_investor_001',
-        consultantId: payload.consultantId || selected?.id || null,
-        consultant: selected || {
-          id: payload.consultantId || 'demo_con_1',
-          slug: 'demo-architect',
-          name: demoRecord.consultant.name,
-          title: demoRecord.consultant.title,
-          category: demoRecord.consultant.category || 'Architectural Design',
-          profileImage: null,
-          experienceYears: 12,
-          city: 'Bangalore',
-          serviceAreas: ['Bangalore'],
-          about: 'Demo consultant',
-          specializations: ['Residential Design'],
-          services: ['Plan Review'],
-          active: true,
-          featured: true,
-          displayOrder: 1,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        },
-        homeownerName: payload.homeownerName,
-        homeownerPhone: payload.homeownerPhone,
-        homeownerEmail: payload.homeownerEmail,
-        projectId: payload.projectId || null,
-        projectLocation: payload.projectLocation,
-        projectType: payload.projectType,
-        consultationTopic: payload.consultationTopic,
-        message: payload.message || null,
-        preferredDate: payload.preferredDate,
-        preferredTime: payload.preferredTime,
-        confirmedDateTime: null,
-        status: 'AWAITING_REVIEW',
-        amountMinorUnits: 0,
-        currency: 'INR',
-        createdAt: nowIso,
-        updatedAt: nowIso,
-        payments: [
-          {
-            id: `demo_pay_${Date.now()}`,
-            consultationRequestId: demoRecord.id,
-            gateway: 'DEMO_MODE',
-            gatewayOrderId: `DEMO-ORD-${Date.now()}`,
-            gatewayPaymentId: 'demo_sim_no_charge',
-            amountMinorUnits: 0,
-            currency: 'INR',
-            status: 'PAID',
-            verifiedAt: nowIso,
-            createdAt: nowIso,
-            updatedAt: nowIso,
-          } as any,
-        ],
-      };
-      const simResponse: BookingResponse = {
-        request: simRequest,
-        payment: simRequest.payments![0],
-        razorpayOptions: {
-          orderId: 'DEMO_DISABLED',
-          amount: 0,
-          currency: 'INR',
-          keyId: 'demo_disabled',
-          name: 'Hutty Investor Demo',
-          description: 'Simulated Consultation (₹0)',
-          prefill: {
-            name: payload.homeownerName,
-            email: payload.homeownerEmail,
-            contact: payload.homeownerPhone,
-          },
-        },
-      };
-      set({
-        activeBookingResponse: simResponse,
-        confirmedRequest: simRequest,
-        isSubmittingBooking: false,
-      });
-      get().fetchMyConsultations();
-      return simResponse;
-    }
     try {
-      const userToken = useCustomerAuthStore.getState().token;
-      const response = await consultationApi.createBooking(payload, userToken);
+      const response = await consultationApi.createBooking(payload);
       set({
         activeBookingResponse: response,
         isSubmittingBooking: false,
@@ -327,17 +197,7 @@ export const useConsultationStore = create<ConsultationState>((set, get) => ({
   verifyPayment: async (requestId, paymentDetails) => {
     set({ isSubmittingBooking: true, error: null });
     try {
-      const userToken = useCustomerAuthStore.getState().token;
-      const res = await consultationApi.verifyPayment(requestId, paymentDetails, userToken);
-      if (res.isPending || res.paymentStatus === 'PENDING') {
-        set({ isSubmittingBooking: false });
-        return {
-          ...res.request,
-          isPending: true,
-          paymentStatus: 'PENDING',
-          message: res.message,
-        } as any;
-      }
+      const res = await consultationApi.verifyPayment(requestId, paymentDetails);
       set({
         confirmedRequest: res.request,
         isSubmittingBooking: false,
@@ -362,30 +222,8 @@ export const useConsultationStore = create<ConsultationState>((set, get) => ({
 
   fetchMyConsultations: async (email?: string) => {
     set({ isLoadingMyConsultations: true });
-    if (isInvestorDemoEnabled()) {
-      const demoList = getDemoState().consultations.map((c) => ({
-        id: c.id,
-        publicReference: c.publicReference,
-        consultantNameSnapshot: c.consultant.name,
-        consultantTitleSnapshot: c.consultant.title,
-        consultant: c.consultant as any,
-        consultationTopic: c.topic,
-        preferredDate: c.preferredDate,
-        preferredTime: c.preferredTime,
-        confirmedDateTime: c.confirmedDateTime || null,
-        status: c.status as any,
-        amountMinorUnits: 0,
-        currency: 'INR',
-        createdAt: c.createdAt,
-        updatedAt: c.createdAt,
-        payments: [{ id: `pay_${c.id}`, status: 'DEMO_SIMULATED' as any }],
-      })) as unknown as ConsultationRequest[];
-      set({ myConsultations: demoList, isLoadingMyConsultations: false });
-      return;
-    }
     try {
-      const userToken = useCustomerAuthStore.getState().token;
-      const data = await consultationApi.getMyConsultations(email, userToken);
+      const data = await consultationApi.getMyConsultations(email);
       set({ myConsultations: data, isLoadingMyConsultations: false });
     } catch {
       set({ isLoadingMyConsultations: false });
@@ -525,53 +363,5 @@ export const useConsultationStore = create<ConsultationState>((set, get) => ({
 
   clearAdminMessages: () => {
     set({ adminError: null, adminSuccessMessage: null });
-  },
-
-  submitProfessionalApplication: async (payload: ProfessionalApplicationInput) => {
-    if (isInvestorDemoEnabled()) {
-      return {
-        success: true,
-        data: {
-          id: `DEMO-APP-${Math.random().toString(36).substring(2, 7).toUpperCase()}`,
-          fullName: payload.fullName,
-          category: payload.category,
-          status: 'DEMO_SIMULATED',
-          createdAt: new Date().toISOString(),
-        },
-      };
-    }
-    try {
-      const result = await consultationApi.submitProfessionalApplication(payload);
-      return result;
-    } catch (err: any) {
-      throw err;
-    }
-  },
-
-  fetchAdminApplications: async (params, token = 'dev-admin-mock-token-2026') => {
-    set({ isAdminLoading: true, adminError: null });
-    try {
-      const applications = await consultationApi.getAdminProfessionalApplications(params, token);
-      set({ adminApplications: applications, isAdminLoading: false });
-    } catch (err: any) {
-      set({ adminError: err.message, isAdminLoading: false });
-    }
-  },
-
-  reviewAdminApplication: async (id, review, token = 'dev-admin-mock-token-2026') => {
-    set({ isAdminLoading: true, adminError: null });
-    try {
-      const updated = await consultationApi.reviewAdminProfessionalApplication(id, review, token);
-      set({
-        adminSuccessMessage: `Application status updated to ${updated.status}`,
-        isAdminLoading: false,
-      });
-      await get().fetchAdminApplications(undefined, token);
-      await get().fetchAdminConsultants(token);
-      await get().fetchConsultants();
-    } catch (err: any) {
-      set({ adminError: err.message, isAdminLoading: false });
-      throw err;
-    }
   },
 }));

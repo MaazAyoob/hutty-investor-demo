@@ -1,9 +1,8 @@
 import { lazy, Suspense } from 'react';
-import { createBrowserRouter, Navigate } from 'react-router-dom';
+import { createBrowserRouter } from 'react-router-dom';
 import { AppLayout } from '../components/layout/AppLayout';
 import { Loader } from '../components/common/Skeleton';
 import { ErrorBoundary } from '../components/common/ErrorBoundary';
-import { AuthGuard } from '../components/auth/AuthGuard';
 
 const LandingPage = lazy(() =>
   import('../features/landing/LandingPage').then((m) => ({ default: m.LandingPage }))
@@ -29,32 +28,11 @@ const ConsultationPage = lazy(() =>
 const ConsultantProfilePage = lazy(() =>
   import('../features/consultation/ConsultantProfilePage').then((m) => ({ default: m.ConsultantProfilePage }))
 );
-const ProfessionalJoinPage = lazy(() =>
-  import('../features/consultation/ProfessionalJoinPage').then((m) => ({ default: m.ProfessionalJoinPage }))
-);
 const PricingPage = lazy(() =>
   import('../features/pricing/PricingPage').then((m) => ({ default: m.PricingPage }))
 );
-const LoginPage = lazy(() =>
-  import('../features/auth/LoginPage').then((m) => ({ default: m.LoginPage }))
-);
-const SignupPage = lazy(() =>
-  import('../features/auth/SignupPage').then((m) => ({ default: m.SignupPage }))
-);
-const ForgotPasswordPage = lazy(() =>
-  import('../features/auth/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage }))
-);
-const AccountDashboardPage = lazy(() =>
-  import('../features/account/AccountDashboardPage').then((m) => ({ default: m.AccountDashboardPage }))
-);
 const NotFoundPage = lazy(() =>
   import('../features/error/NotFoundPage').then((m) => ({ default: m.NotFoundPage }))
-);
-const PaymentStatusPage = lazy(() =>
-  import('../features/payment/PaymentStatusPage').then((m) => ({ default: m.PaymentStatusPage }))
-);
-const HowItWorksPage = lazy(() =>
-  import('../features/how-it-works/HowItWorksPage').then((m) => ({ default: m.HowItWorksPage }))
 );
 
 const PageFallback = () => (
@@ -79,49 +57,6 @@ export const router = createBrowserRouter([
           </ErrorBoundary>
         ),
       },
-      // Public Authentication Pages
-      {
-        path: 'login',
-        element: (
-          <ErrorBoundary>
-            <Suspense fallback={<PageFallback />}>
-              <LoginPage />
-            </Suspense>
-          </ErrorBoundary>
-        ),
-      },
-      {
-        path: 'signup',
-        element: (
-          <ErrorBoundary>
-            <Suspense fallback={<PageFallback />}>
-              <SignupPage />
-            </Suspense>
-          </ErrorBoundary>
-        ),
-      },
-      {
-        path: 'forgot-password',
-        element: (
-          <ErrorBoundary>
-            <Suspense fallback={<PageFallback />}>
-              <ForgotPasswordPage />
-            </Suspense>
-          </ErrorBoundary>
-        ),
-      },
-      {
-        path: 'reset-password',
-        element: (
-          <ErrorBoundary>
-            <Suspense fallback={<PageFallback />}>
-              <ForgotPasswordPage />
-            </Suspense>
-          </ErrorBoundary>
-        ),
-      },
-
-      // Calculator & Planner Routes (Guest Accessible)
       {
         path: 'planner',
         element: (
@@ -142,42 +77,12 @@ export const router = createBrowserRouter([
           </ErrorBoundary>
         ),
       },
-
-      // Customer Account Dashboard (Protected)
-      {
-        path: 'account',
-        element: (
-          <ErrorBoundary>
-            <Suspense fallback={<PageFallback />}>
-              <AuthGuard>
-                <AccountDashboardPage />
-              </AuthGuard>
-            </Suspense>
-          </ErrorBoundary>
-        ),
-      },
-      {
-        path: 'account/*',
-        element: (
-          <ErrorBoundary>
-            <Suspense fallback={<PageFallback />}>
-              <AuthGuard>
-                <AccountDashboardPage />
-              </AuthGuard>
-            </Suspense>
-          </ErrorBoundary>
-        ),
-      },
-
-      // Existing App Features
       {
         path: 'dashboard',
         element: (
           <ErrorBoundary>
             <Suspense fallback={<PageFallback />}>
-              <AuthGuard>
-                <DashboardPage />
-              </AuthGuard>
+              <DashboardPage />
             </Suspense>
           </ErrorBoundary>
         ),
@@ -187,9 +92,7 @@ export const router = createBrowserRouter([
         element: (
           <ErrorBoundary>
             <Suspense fallback={<PageFallback />}>
-              <AuthGuard>
-                <ReportPage />
-              </AuthGuard>
+              <ReportPage />
             </Suspense>
           </ErrorBoundary>
         ),
@@ -199,9 +102,7 @@ export const router = createBrowserRouter([
         element: (
           <ErrorBoundary>
             <Suspense fallback={<PageFallback />}>
-              <AuthGuard>
-                <ReportPage />
-              </AuthGuard>
+              <ReportPage />
             </Suspense>
           </ErrorBoundary>
         ),
@@ -211,15 +112,11 @@ export const router = createBrowserRouter([
         element: (
           <ErrorBoundary>
             <Suspense fallback={<PageFallback />}>
-              <AuthGuard>
-                <SettingsPage />
-              </AuthGuard>
+              <SettingsPage />
             </Suspense>
           </ErrorBoundary>
         ),
       },
-
-      // Admin Management
       {
         path: 'admin',
         element: (
@@ -240,8 +137,6 @@ export const router = createBrowserRouter([
           </ErrorBoundary>
         ),
       },
-
-      // Public Consultations & Marketing
       {
         path: 'consult',
         element: (
@@ -263,51 +158,11 @@ export const router = createBrowserRouter([
         ),
       },
       {
-        path: 'professionals/join',
-        element: (
-          <ErrorBoundary>
-            <Suspense fallback={<PageFallback />}>
-              <ProfessionalJoinPage />
-            </Suspense>
-          </ErrorBoundary>
-        ),
-      },
-      {
-        path: 'professionals',
-        element: (
-          <ErrorBoundary>
-            <Suspense fallback={<PageFallback />}>
-              <ProfessionalJoinPage />
-            </Suspense>
-          </ErrorBoundary>
-        ),
-      },
-      {
         path: 'pricing',
         element: (
           <ErrorBoundary>
             <Suspense fallback={<PageFallback />}>
               <PricingPage />
-            </Suspense>
-          </ErrorBoundary>
-        ),
-      },
-      {
-        path: 'how-it-works',
-        element: (
-          <ErrorBoundary>
-            <Suspense fallback={<PageFallback />}>
-              <HowItWorksPage />
-            </Suspense>
-          </ErrorBoundary>
-        ),
-      },
-      {
-        path: 'payment/status',
-        element: (
-          <ErrorBoundary>
-            <Suspense fallback={<PageFallback />}>
-              <PaymentStatusPage />
             </Suspense>
           </ErrorBoundary>
         ),

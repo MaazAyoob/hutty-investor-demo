@@ -6,7 +6,6 @@
 // ============================================================
 
 import { getApiUrl } from '../config/api';
-import { isInvestorDemoEnabled } from '../config/demoMode';
 
 export type CalculatorEventType =
   | 'calculator_started'
@@ -220,10 +219,6 @@ class CalculatorAnalytics {
         costPerSqFt: payload.costPerSqFt,
         metadata: payload.metadata || null,
       };
-
-      if (isInvestorDemoEnabled()) {
-        return;
-      }
 
       // Fire and forget via fetch or sendBeacon
       const eventEndpoint = getApiUrl('/api/v1/admin/analytics/event');

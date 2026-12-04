@@ -112,8 +112,7 @@ export function generateStepExplanations(
     { label: 'Front Setback', quantity: area?.setbacks?.frontSetbackFt || 0, unit: 'ft', description: 'Statutory setback requirement' },
     { label: 'Rear Setback', quantity: area?.setbacks?.rearSetbackFt || 0, unit: 'ft' },
     { label: 'Side Setbacks (L / R)', quantity: `${area?.setbacks?.leftSetbackFt || 0} / ${area?.setbacks?.rightSetbackFt || 0}`, unit: 'ft' },
-    { label: 'Buildable Envelope (Setbacks)', quantity: formatNumber(area?.buildableFootprintSqFt), unit: 'sq.ft', description: 'Geometric envelope after setbacks' },
-    { label: 'Max Permitted Footprint', quantity: formatNumber(area?.maxPermissibleCoverageSqFt), unit: 'sq.ft', description: 'Ground floor limit after applicable coverage' },
+    { label: 'Buildable Footprint', quantity: formatNumber(area?.buildableFootprintSqFt), unit: 'sq.ft', description: 'Ground floor maximum footprint' },
     { label: 'Total Built-Up Area (BUA)', quantity: formatNumber(area?.totalBUASqFt), unit: 'sq.ft', description: 'Sum across all configured floors' },
   ];
 
@@ -131,16 +130,10 @@ export function generateStepExplanations(
       resultText: `${step.valueFt} ft`,
     }))),
     {
-      title: 'Buildable Envelope (after setbacks)',
-      formula: '(Plot Width - Left - Right) × (Plot Depth - Front - Rear)',
-      substitutions: `${area?.buildableWidthFt || 0} ft (width) × ${area?.buildableLengthFt || 0} ft (depth)`,
+      title: 'Buildable Footprint',
+      formula: '(Plot Length - Front - Rear) × (Plot Width - Left - Right)',
+      substitutions: `${area?.buildableLengthFt || 0} ft × ${area?.buildableWidthFt || 0} ft`,
       resultText: `${formatNumber(area?.buildableFootprintSqFt)} sq.ft`,
-    },
-    {
-      title: 'Maximum Permitted Ground Footprint',
-      formula: 'min(Buildable Envelope, Plot Area × Max Coverage %)',
-      substitutions: `min(${formatNumber(area?.buildableFootprintSqFt)} sq.ft, ${formatNumber(area?.plotAreaSqFt)} sq.ft × ${area?.maxPermissibleCoveragePct || 70}%)`,
-      resultText: `${formatNumber(area?.maxPermissibleCoverageSqFt)} sq.ft`,
     },
     {
       title: 'Total Built-Up Area',
@@ -520,7 +513,7 @@ export function generateStepExplanations(
   // ============================================================
   // STEP 6: DOORS & FRAMES (stepKey: 'doors')
   // ============================================================
-  const doorBOQ = findBOQItems((i) => (i.category === 'Doors & Joinery' || i.category === 'Doors, Windows & Fabrication') && (i.description.toLowerCase().includes('door') || i.unit === 'Nos' || i.unit === 'Sets' || i.unit === 'RM'));
+  const doorBOQ = findBOQItems((i) => i.category === 'Doors, Windows & Fabrication' && (i.description.toLowerCase().includes('door') || i.unit === 'Nos'));
   const doorTotal = sumCost(doorBOQ);
 
   explanations['doors'] = {
@@ -539,7 +532,6 @@ export function generateStepExplanations(
       { label: 'Bathrooms', value: (input?.rooms?.bathrooms || 0) + (input?.rooms?.commonToilets || 0) },
       { label: 'Main Door Specification', value: input?.doors?.mainDoor || 'Teak Wood Frame & Shutter' },
       { label: 'Internal Door Specification', value: input?.doors?.internalDoor || 'Flush Door with Laminate' },
-      { label: 'Bathroom Door Specification', value: input?.doors?.bathroomDoor || 'WPC / FRP Waterproof Door' },
     ],
     derivedQuantities: [
       { label: 'Grand Main Door (3.5 × 7.0 ft)', quantity: quantities?.mainDoorsCount || 1, unit: 'Nos' },
@@ -570,7 +562,7 @@ export function generateStepExplanations(
   // ============================================================
   // STEP 7: WINDOWS & GLAZING (stepKey: 'windows')
   // ============================================================
-  const windowBOQ = findBOQItems((i) => i.category === 'Windows & Glazing' || i.category === 'Doors, Windows & Fabrication');
+  const windowBOQ = findBOQItems((i) => i.category === 'Doors, Windows & Fabrication' && (i.description.toLowerCase().includes('window') || i.description.toLowerCase().includes('ventilator') || i.description.toLowerCase().includes('upvc')));
   const windowTotal = sumCost(windowBOQ);
 
   explanations['windows'] = {

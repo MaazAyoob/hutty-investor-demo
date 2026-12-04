@@ -17,20 +17,6 @@ import {
 } from '../types/pricing';
 import { DEFAULT_PRICING_TIERS } from '../config/pricing';
 import { getApiUrl } from '../config/api';
-import { isInvestorDemoEnabled } from '../config/demoMode';
-import { useCustomerAuthStore } from './useCustomerAuthStore';
-
-function getPricingAuthHeaders(includeJson: boolean = true): HeadersInit {
-  const headers: Record<string, string> = {};
-  if (includeJson) {
-    headers['Content-Type'] = 'application/json';
-  }
-  const token = useCustomerAuthStore.getState().token;
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-  return headers;
-}
 
 interface PricingState {
   tiers: PricingTier[];
@@ -69,11 +55,6 @@ interface PricingState {
     gatewayOrderId?: string,
     razorpaySignature?: string
   ) => Promise<void>;
-  verifyCashfreePayment: (
-    purchaseId: string,
-    orderId: string,
-    cfPaymentId?: string
-  ) => Promise<any>;
   failPurchasePayment: (purchaseId: string, reason?: string) => Promise<void>;
 
   // Direct local entitlement grant (e.g. for offline/dev test or instant unlocked state)
@@ -139,10 +120,6 @@ export const usePricingStore = create<PricingState>()(
       },
 
       fetchTiers: async () => {
-        if (isInvestorDemoEnabled()) {
-          set({ tiers: DEFAULT_PRICING_TIERS, isLoading: false, error: null });
-          return;
-        }
         try {
           set({ isLoading: true, error: null });
           const res = await fetch(getApiUrl('/pricing/tiers'));
@@ -160,17 +137,12 @@ export const usePricingStore = create<PricingState>()(
       },
 
       fetchMyEntitlements: async (email?: string, projectId?: string) => {
-        if (isInvestorDemoEnabled()) {
-          return;
-        }
         try {
           const params = new URLSearchParams();
           if (email) params.set('email', email);
           if (projectId) params.set('projectId', projectId);
 
-          const res = await fetch(getApiUrl(`/pricing/my/entitlements?${params.toString()}`), {
-            headers: getPricingAuthHeaders(false),
-          });
+          const res = await fetch(getApiUrl(`/pricing/my/entitlements?${params.toString()}`));
           if (res.ok) {
             const json = await res.json();
             if (json.success && Array.isArray(json.data)) {
@@ -183,14 +155,11 @@ export const usePricingStore = create<PricingState>()(
       },
 
       initiatePurchase: async (payload) => {
-        if (isInvestorDemoEnabled()) {
-          throw new Error('LIVE_CHECKOUT_DISABLED_IN_DEMO: Real payment initiation is disabled in Investor Demo mode.');
-        }
         set({ isLoading: true, error: null });
         try {
           const res = await fetch(getApiUrl('/pricing/purchases'), {
             method: 'POST',
-            headers: getPricingAuthHeaders(true),
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
           });
 
@@ -200,15 +169,6 @@ export const usePricingStore = create<PricingState>()(
           }
 
           const { purchase, requiresPayment, gatewayOrder } = json.data;
-
-          const normalizedGatewayOrder = gatewayOrder
-            ? {
-                ...gatewayOrder,
-                paymentSessionId: gatewayOrder.paymentSessionId || gatewayOrder.payment_session_id,
-                payment_session_id: gatewayOrder.payment_session_id || gatewayOrder.paymentSessionId,
-                orderId: gatewayOrder.orderId || gatewayOrder.order_id,
-              }
-            : null;
 
           set((state) => ({
             purchases: [purchase, ...state.purchases.filter((p) => p.id !== purchase.id)],
@@ -228,7 +188,7 @@ export const usePricingStore = create<PricingState>()(
             }
           }
 
-          return { purchase, requiresPayment, gatewayOrder: normalizedGatewayOrder };
+          return { purchase, requiresPayment, gatewayOrder };
         } catch (err: any) {
           set({ isLoading: false, error: err.message });
           throw err;
@@ -236,14 +196,11 @@ export const usePricingStore = create<PricingState>()(
       },
 
       confirmPurchasePayment: async (purchaseId, gatewayPaymentId, gatewayOrderId, razorpaySignature) => {
-        if (isInvestorDemoEnabled()) {
-          throw new Error('LIVE_CHECKOUT_DISABLED_IN_DEMO: Real payment confirmation is disabled in Investor Demo mode.');
-        }
         set({ isLoading: true, error: null });
         try {
           const res = await fetch(getApiUrl('/pricing/purchases/confirm'), {
             method: 'POST',
-            headers: getPricingAuthHeaders(true),
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ purchaseId, gatewayPaymentId, gatewayOrderId, razorpaySignature }),
           });
 
@@ -265,47 +222,11 @@ export const usePricingStore = create<PricingState>()(
         }
       },
 
-      verifyCashfreePayment: async (purchaseId, orderId, cfPaymentId) => {
-        if (isInvestorDemoEnabled()) {
-          throw new Error('LIVE_CHECKOUT_DISABLED_IN_DEMO: Cashfree verification is disabled in Investor Demo mode.');
-        }
-        set({ isLoading: true, error: null });
-        try {
-          const res = await fetch(getApiUrl('/cashfree/verify'), {
-            method: 'POST',
-            headers: getPricingAuthHeaders(true),
-            body: JSON.stringify({ purchaseId, orderId, cfPaymentId }),
-          });
-
-          const json = await res.json();
-          if (!res.ok || !json.success) {
-            throw new Error(json.message || 'Cashfree payment verification failed');
-          }
-
-          const { purchase, entitlements } = json.data || {};
-          if (purchase) {
-            set((state) => ({
-              purchases: state.purchases.map((p) => (p.id === purchase.id ? purchase : p)),
-              userEntitlements: [...state.userEntitlements, ...(entitlements || [])],
-              isLoading: false,
-            }));
-          } else {
-            set({ isLoading: false });
-          }
-
-          return json.data;
-        } catch (err: any) {
-          set({ isLoading: false, error: err.message });
-          throw err;
-        }
-      },
-
       failPurchasePayment: async (purchaseId, reason) => {
-        if (isInvestorDemoEnabled()) return;
         try {
           await fetch(getApiUrl('/pricing/purchases/fail'), {
             method: 'POST',
-            headers: getPricingAuthHeaders(true),
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ purchaseId, reason }),
           });
         } catch {}

@@ -51,17 +51,7 @@ app.use(
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: [
-      'Content-Type',
-      'Authorization',
-      'X-Razorpay-Signature',
-      'X-Idempotency-Key',
-      'x-webhook-signature',
-      'x-webhook-timestamp',
-      'x-client-id',
-      'x-api-version',
-      'x-cashfree-signature',
-    ],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Razorpay-Signature', 'X-Idempotency-Key'],
   })
 );
 app.use(
@@ -72,17 +62,7 @@ app.use(
     },
   })
 );
-app.use(
-  express.urlencoded({
-    extended: true,
-    limit: '2mb',
-    verify: (req: any, _res, buf) => {
-      if (!req.rawBody) {
-        req.rawBody = buf.toString('utf8');
-      }
-    },
-  })
-);
+app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 app.use(morgan('dev'));
 
 // Serve uploaded images statically

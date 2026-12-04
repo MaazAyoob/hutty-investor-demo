@@ -16,7 +16,6 @@ import {
   Minus,
 } from 'lucide-react';
 import { cn } from '../../../utils/cn';
-import { getFloorDisplayName } from '../../../utils/floorNames';
 import { HowWeCalculatedThis } from '../../../components/common/HowWeCalculatedThis';
 
 export const Step1BasicInfo: React.FC = () => {
@@ -287,9 +286,9 @@ export const Step1BasicInfo: React.FC = () => {
 
         {/* Tactile Plot Dimensions with Synchronized Sliders & Direct Numeric Editing */}
         <div className="space-y-2 pt-1">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 flex-wrap">
-              <label className="font-bold text-[#1B3D34] uppercase tracking-wider flex items-center gap-1.5 shrink-0">
+          <div className="flex justify-between items-center text-xs">
+            <div className="flex items-center gap-2">
+              <label className="font-bold text-[#1B3D34] uppercase tracking-wider flex items-center gap-1.5">
                 <Ruler className="w-3.5 h-3.5 text-[#1B3D34]" />
                 Plot Dimensions
               </label>
@@ -300,7 +299,7 @@ export const Step1BasicInfo: React.FC = () => {
               )}
             </div>
 
-            <div className="flex items-center flex-wrap gap-1">
+            <div className="flex items-center gap-1">
               {standardPlotPresets.map((p) => {
                 const isMatch = plotLength === p.l && plotWidth === p.w;
                 return (
@@ -325,9 +324,9 @@ export const Step1BasicInfo: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 xs:grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-3">
             {/* Length (Depth) - Directly Editable Numeric Field + Synchronized Slider */}
-            <div className="hutty-number-box space-y-2 min-w-0">
+            <div className="hutty-number-box space-y-2">
               <div className="flex justify-between items-center">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[#4B5563]">
                   Length (Depth)
@@ -373,7 +372,7 @@ export const Step1BasicInfo: React.FC = () => {
             </div>
 
             {/* Width (Frontage) - Directly Editable Numeric Field + Synchronized Slider */}
-            <div className="hutty-number-box space-y-2 min-w-0">
+            <div className="hutty-number-box space-y-2">
               <div className="flex justify-between items-center">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[#4B5563]">
                   Width (Frontage)
@@ -422,7 +421,7 @@ export const Step1BasicInfo: React.FC = () => {
 
         {/* ── 2. ROAD WIDTH (Affects planning regulations) ── */}
         <div className="space-y-1.5 pt-1">
-          <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-0.5">
+          <div className="flex justify-between items-baseline">
             <label className="text-xs font-bold text-[#1B3D34] uppercase tracking-wider block">
               Abutting Road Width
             </label>
@@ -430,7 +429,7 @@ export const Step1BasicInfo: React.FC = () => {
               Affects planning &amp; statutory FAR limits
             </span>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="grid grid-cols-4 gap-2">
             {roadWidthOptions.map((rw) => {
               const isSelected = (roadWidthFt || 30) === rw.value;
               return (
@@ -456,7 +455,7 @@ export const Step1BasicInfo: React.FC = () => {
 
         {/* Plot Type & Road Frontage (Corner Plots) */}
         <div className="space-y-1.5 pt-1">
-          <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-0.5">
+          <div className="flex justify-between items-baseline">
             <label className="text-xs font-bold text-[#1B3D34] uppercase tracking-wider block">
               Plot Type &amp; Road Frontage
             </label>
@@ -507,7 +506,7 @@ export const Step1BasicInfo: React.FC = () => {
           {isCornerPlot && (
             <div className="p-2.5 bg-[#F8F8F6] rounded-lg border border-[#E3E8E2] space-y-1.5 mt-1">
               <span className="text-[11px] font-bold text-[#1B3D34] block">Secondary Road-Facing Boundary:</span>
-              <div className="flex flex-wrap gap-1.5 sm:gap-2">
+              <div className="flex gap-2">
                 {[
                   { id: 'left' as const, label: 'Left Boundary' },
                   { id: 'right' as const, label: 'Right Boundary' },
@@ -546,7 +545,7 @@ export const Step1BasicInfo: React.FC = () => {
         <label className="text-xs font-bold text-[#1B3D34] uppercase tracking-wider block">
           Number of Floors
         </label>
-        <div className="grid grid-cols-5 gap-1 sm:gap-1.5">
+        <div className="grid grid-cols-5 gap-1.5">
           {floorOptions.map((opt) => {
             const isSelected = (floors || 2) === opt.value;
             return (
@@ -557,14 +556,14 @@ export const Step1BasicInfo: React.FC = () => {
                   setUserSelectedBUA(null);
                 }}
                 className={cn(
-                  'hutty-tactile-card text-center p-1.5 sm:p-2.5 flex flex-col items-center justify-center cursor-pointer min-w-0',
+                  'hutty-tactile-card text-center p-2.5 flex flex-col items-center justify-center cursor-pointer',
                   isSelected && 'hutty-tactile-card-selected'
                 )}
               >
-                <span className="text-[11px] sm:text-xs font-extrabold font-mono text-[#1B3D34] block truncate w-full">
+                <span className="text-xs font-extrabold font-mono text-[#1B3D34] block">
                   {opt.title}
                 </span>
-                <span className="text-[8.5px] sm:text-[10px] text-[#4B5563] block font-medium truncate w-full">
+                <span className="text-[10px] text-[#4B5563] block font-medium">
                   {opt.sub}
                 </span>
               </div>
@@ -642,7 +641,7 @@ export const Step1BasicInfo: React.FC = () => {
           <div>
             <h3 className="text-xs font-bold text-[#1B3D34]">Total Built-Up Area (BUA)</h3>
             <p className="text-[11px] text-[#4B5563]">
-              The total covered floor area of your house across the included floors.
+              The total constructed floor space across all floors combined (including walls and balconies).
             </p>
           </div>
           <button
@@ -846,11 +845,7 @@ export const Step1BasicInfo: React.FC = () => {
                       ⚠ Proposed BUA exceeds the calculated permissible limit by {excessBUA.toLocaleString()} sq.ft.
                     </span>
                     <p className="text-[11px] text-amber-900 leading-relaxed">
-                      {area.confirmationMessage ? (
-                        <span>{area.confirmationMessage}</span>
-                      ) : (
-                        <span>Your proposed BUA is <strong>{activeBUA.toLocaleString()} sq.ft</strong>, while the calculated permissible limit for this plot &amp; road is <strong>{maxBUA.toLocaleString()} sq.ft</strong> (FAR {area.permissibleFAR || 1.75}). The calculator will compute costs for your proposed amount, but statutory municipal approval or premium FAR purchase is required.</span>
-                      )}
+                      Your proposed BUA is <strong>{activeBUA.toLocaleString()} sq.ft</strong>, while the calculated permissible limit for this plot &amp; road is <strong>{maxBUA.toLocaleString()} sq.ft</strong> (FAR {area.permissibleFAR || 1.75}). The calculator will compute costs for your proposed amount, but statutory municipal approval or premium FAR purchase is required.
                     </p>
                   </div>
                 </div>
@@ -897,7 +892,7 @@ export const Step1BasicInfo: React.FC = () => {
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
               {Array.from({ length: numFloors }).map((_, idx) => (
                 <div key={idx} className="bg-white p-2 rounded-lg border border-[#E3E8E2] flex justify-between">
-                  <span className="text-[#4B5563]">{getFloorDisplayName(idx)}:</span>
+                  <span className="text-[#4B5563]">{idx === 0 ? 'Ground Floor' : `Floor ${idx + 1}`}:</span>
                   <span className="font-bold text-[#1B3D34] font-mono">{buaPerFloor.toLocaleString()} sq.ft</span>
                 </div>
               ))}
@@ -922,22 +917,18 @@ export const Step1BasicInfo: React.FC = () => {
 
             {showHowCalculated && (
               <div className="p-4 bg-white border-t border-[#E3E8E2] space-y-3 text-xs">
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                   <div>
                     <span className="text-[#4B5563] block text-[10px] uppercase">Plot Area</span>
                     <span className="font-bold text-[#1B3D34] font-mono">{plotArea.toLocaleString()} sq.ft</span>
                   </div>
                   <div>
-                    <span className="text-[#4B5563] block text-[10px] uppercase">Buildable Envelope (Setbacks)</span>
+                    <span className="text-[#4B5563] block text-[10px] uppercase">Buildable Footprint</span>
                     <span className="font-bold text-[#1B3D34] font-mono">{area.buildableFootprintSqFt?.toLocaleString() || 0} sq.ft</span>
                   </div>
                   <div>
-                    <span className="text-[#4B5563] block text-[10px] uppercase">Max Permitted Footprint</span>
-                    <span className="font-bold text-[#10b981] font-mono">{area.maxPermissibleCoverageSqFt?.toLocaleString() || 0} sq.ft</span>
-                  </div>
-                  <div>
                     <span className="text-[#4B5563] block text-[10px] uppercase">Applicable Coverage</span>
-                    <span className="font-bold text-[#1B3D34] font-mono">{area.maxPermissibleCoveragePct || 70}% ({area.coverageLimitSqFt?.toLocaleString() || Math.round(plotArea * ((area.maxPermissibleCoveragePct || 70) / 100))} sq.ft)</span>
+                    <span className="font-bold text-[#1B3D34] font-mono">{area.maxPermissibleCoveragePct || 70}%</span>
                   </div>
                   <div>
                     <span className="text-[#4B5563] block text-[10px] uppercase">Permissible FAR</span>
@@ -1013,16 +1004,10 @@ export const Step1BasicInfo: React.FC = () => {
                     </div>
                   )}
 
-                  <div className="text-[11px] text-[#4B5563] flex justify-between items-center pt-1 border-t border-[#E3E8E2]">
-                    <span>Buildable Envelope (after setbacks):</span>
+                  <div className="text-[11px] text-[#4B5563] flex justify-between items-center pt-1">
+                    <span>Buildable Envelope:</span>
                     <span className="font-bold text-[#1B3D34] font-mono">
-                      {area.buildableWidthFt} ft (width) × {area.buildableLengthFt} ft (depth) &bull; ~{area.buildableFootprintSqFt?.toLocaleString() || 0} sq.ft
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-[#4B5563] flex justify-between items-center">
-                    <span>Max Permitted Ground Footprint (after {area.maxPermissibleCoveragePct || 70}% coverage):</span>
-                    <span className="font-bold text-[#10b981] font-mono">
-                      {area.maxPermissibleCoverageSqFt?.toLocaleString() || 0} sq.ft
+                      {area.buildableLengthFt} ft (length) × {area.buildableWidthFt} ft (width)
                     </span>
                   </div>
                 </div>

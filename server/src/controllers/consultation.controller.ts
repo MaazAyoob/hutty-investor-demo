@@ -11,16 +11,8 @@ import {
   scheduleConsultationSchema,
   updateStatusSchema,
   addNoteSchema,
-  createProfessionalApplicationSchema,
-  reviewApplicationSchema,
 } from '../validators/consultation.validator';
-import {
-  CONSULTATION_CATEGORIES,
-  CONSULTATION_PRICE_INR,
-  CANONICAL_CONSULTATION_CATEGORIES,
-  CATEGORY_DETAILS,
-  POPULAR_SERVICES,
-} from '../constants/consultation.constants';
+import { CONSULTATION_CATEGORIES, CONSULTATION_PRICE_INR } from '../constants/consultation.constants';
 
 // ═════════════════════════════════════════════════════════════════════════
 // PUBLIC CONSULTATION CONTROLLERS
@@ -55,7 +47,7 @@ export async function getConsultantBySlug(req: Request, res: Response): Promise<
     const { slug } = req.params;
     const consultant = await consultationService.getConsultantBySlug(slug);
 
-    if (!consultant || !consultant.active) {
+    if (!consultant) {
       res.status(404).json({
         success: false,
         error: 'Consultant not found or currently unavailable',
@@ -81,9 +73,6 @@ export async function getConsultationCategories(req: Request, res: Response): Pr
   res.json({
     success: true,
     data: CONSULTATION_CATEGORIES,
-    canonicalCategories: CANONICAL_CONSULTATION_CATEGORIES,
-    categoryDetails: CATEGORY_DETAILS,
-    popularServices: POPULAR_SERVICES,
     feeINR: CONSULTATION_PRICE_INR,
   });
 }
@@ -105,9 +94,7 @@ export async function createBookingRequest(req: AuthenticatedRequest, res: Respo
     }
 
     const userContext = req.user ? { id: req.user.id, email: req.user.email } : undefined;
-    // OTP verification is postponed across the platform — do not enforce phone OTP
-    const enforcePhoneVerification = (req as any).enforcePhoneVerification ?? false;
-    const result = await consultationService.createBookingRequest(parsed.data, userContext, { enforcePhoneVerification });
+    const result = await consultationService.createBookingRequest(parsed.data, userContext);
 
     res.status(201).json({
       success: true,
@@ -116,15 +103,12 @@ export async function createBookingRequest(req: AuthenticatedRequest, res: Respo
         request: result.request,
         payment: result.payment,
         razorpayOptions: result.razorpayOptions,
-        cashfreeOptions: result.cashfreeOptions,
       },
     });
   } catch (err: any) {
-    const isVerificationErr = typeof err.message === 'string' && err.message.toLowerCase().includes('phone verification');
     res.status(400).json({
       success: false,
       error: err.message || 'Failed to create consultation request',
-      code: isVerificationErr ? 'PHONE_VERIFICATION_REQUIRED' : undefined,
     });
   }
 }
@@ -166,29 +150,12 @@ export async function verifyPayment(req: Request, res: Response): Promise<void> 
 
     const result = await consultationService.verifyPayment(id, parsed.data);
 
-    if (result.isPending) {
-      res.json({
-        success: true,
-        isPending: true,
-        message: result.message || 'Payment is awaiting confirmation. Complete payment in Cashfree or check your payment status.',
-        data: {
-          request: result.request,
-          payment: result.payment,
-          paymentStatus: 'PENDING',
-          statusText: 'Payment Awaiting Confirmation',
-        },
-      });
-      return;
-    }
-
     res.json({
       success: true,
-      isPending: false,
       message: 'Payment verified successfully. Your consultation request is now awaiting admin review.',
       data: {
         request: result.request,
         payment: result.payment,
-        paymentStatus: 'PAID',
         statusText: 'Paid — Awaiting Admin Review',
       },
     });
@@ -537,127 +504,6 @@ export async function handleWebhook(req: Request, res: Response): Promise<void> 
     res.status(400).json({
       success: false,
       error: err.message || 'Webhook processing failed',
-    });
-  }
-}
-
-// ═════════════════════════════════════════════════════════════════════════
-// PROFESSIONAL REGISTRATION & VERIFICATION CONTROLLERS
-// ═════════════════════════════════════════════════════════════════════════
-
-export async function submitProfessionalApplication(req: Request, res: Response): Promise<void> {
-  try {
-    const parsed = createProfessionalApplicationSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        success: false,
-        error: 'Validation failed',
-        details: parsed.error.flatten().fieldErrors,
-      });
-      return;
-    }
-
-    const application = await consultationService.submitProfessionalApplication(parsed.data);
-    res.status(201).json({
-      success: true,
-      message: 'Application submitted successfully. It will be reviewed by the Hutty verification team before public listing.',
-      data: {
-        id: application.id,
-        fullName: application.fullName,
-        category: application.category,
-        status: application.status,
-        createdAt: application.createdAt,
-      },
-    });
-  } catch (err: any) {
-    res.status(400).json({
-      success: false,
-      error: err.message || 'Failed to submit application',
-    });
-  }
-}
-
-export async function getProfessionalApplications(req: AuthenticatedRequest, res: Response): Promise<void> {
-  try {
-    const { status, category, search } = req.query as {
-      status?: string;
-      category?: string;
-      search?: string;
-    };
-
-    const applications = await consultationService.getProfessionalApplications({ status, category, search });
-    res.json({
-      success: true,
-      count: applications.length,
-      data: applications,
-    });
-  } catch (err: any) {
-    res.status(500).json({
-      success: false,
-      error: 'Failed to retrieve applications',
-      message: err.message,
-    });
-  }
-}
-
-export async function getProfessionalApplicationById(req: AuthenticatedRequest, res: Response): Promise<void> {
-  try {
-    const { id } = req.params;
-    const application = await consultationService.getProfessionalApplicationById(id);
-    if (!application) {
-      res.status(404).json({
-        success: false,
-        error: 'Application not found',
-      });
-      return;
-    }
-
-    res.json({
-      success: true,
-      data: application,
-    });
-  } catch (err: any) {
-    res.status(500).json({
-      success: false,
-      error: 'Failed to retrieve application',
-      message: err.message,
-    });
-  }
-}
-
-export async function reviewProfessionalApplication(req: AuthenticatedRequest, res: Response): Promise<void> {
-  try {
-    const { id } = req.params;
-    const parsed = reviewApplicationSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        success: false,
-        error: 'Validation failed',
-        details: parsed.error.flatten().fieldErrors,
-      });
-      return;
-    }
-
-    const adminEmail = req.user?.email || 'admin@hutty.in';
-    const updated = await consultationService.reviewProfessionalApplication(
-      id,
-      {
-        status: parsed.data.status,
-        adminReviewNotes: parsed.data.adminReviewNotes,
-        rejectionReason: parsed.data.rejectionReason,
-      },
-      adminEmail
-    );
-
-    res.json({
-      success: true,
-      message: `Application status transitioned to ${updated.status}`,
-      data: updated,
-    });
-  } catch (err: any) {
-    res.status(400).json({
-      success: false,
-      error: err.message || 'Failed to update application review status',
     });
   }
 }

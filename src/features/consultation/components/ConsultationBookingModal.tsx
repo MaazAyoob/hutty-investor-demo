@@ -18,8 +18,6 @@ import {
   Lock,
   Sparkles,
   ExternalLink,
-  RefreshCw,
-  CreditCard,
 } from 'lucide-react';
 import { Consultant, ConsultationRequest } from '../../../types/consultation';
 import {
@@ -31,33 +29,24 @@ import { useConsultationStore } from '../../../store/useConsultationStore';
 import { useSavedEstimationsStore } from '../../../store/useSavedEstimationsStore';
 import { useCalculationStore } from '../../../store/useCalculationStore';
 import { useWizardStore } from '../../../store/useWizardStore';
-import { useCustomerAuthStore } from '../../../store/useCustomerAuthStore';
 import { formatCurrency } from '../../../utils/cn';
 import { modalScaleVariant, backdropFadeVariant } from '../../../animations/variants';
-import { consultationAnalytics } from '../../../utils/consultationAnalytics';
-import { getApiUrl } from '../../../config/api';
-import { normalizeIndianPhoneNumber } from '../../../utils/phone';
-import { isInvestorDemoEnabled } from '../../../config/demoMode';
 
 interface ConsultationBookingModalProps {
   isOpen: boolean;
   onClose: () => void;
   consultant: Consultant | null;
-  initialTopic?: string;
 }
 
 export const ConsultationBookingModal: React.FC<ConsultationBookingModalProps> = ({
   isOpen,
   onClose,
   consultant,
-  initialTopic,
 }) => {
   const { submitBooking, verifyPayment, isSubmittingBooking } = useConsultationStore();
   const { savedEstimations } = useSavedEstimationsStore();
   const { result } = useCalculationStore();
   const wizard = useWizardStore();
-
-  const { user, isAuthenticated } = useCustomerAuthStore();
 
   // Wizard Steps: 1: Details, 2: Project Link (Optional), 3: Review & Pay, 4: Confirmed
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
@@ -67,7 +56,7 @@ export const ConsultationBookingModal: React.FC<ConsultationBookingModalProps> =
   const [homeownerName, setHomeownerName] = useState('');
   const [homeownerPhone, setHomeownerPhone] = useState('');
   const [homeownerEmail, setHomeownerEmail] = useState('');
-  const [consultationTopic, setConsultationTopic] = useState<string>(initialTopic || LAUNCH_CONSULTATION_TOPICS[0]);
+  const [consultationTopic, setConsultationTopic] = useState<string>(LAUNCH_CONSULTATION_TOPICS[0]);
   const [projectLocation, setProjectLocation] = useState('Bangalore');
   const [projectType, setProjectType] = useState('Independent Villa / House');
   const [preferredDate, setPreferredDate] = useState('');
@@ -76,35 +65,10 @@ export const ConsultationBookingModal: React.FC<ConsultationBookingModalProps> =
 
   // Project Linking
   const [linkedProjectId, setLinkedProjectId] = useState<string | null>(null);
-  const [attachedSnapshot, setAttachedSnapshot] = useState<{
-    source?: string;
-    houseType?: string;
-    floors?: number | null;
-    totalBUASqFt?: number | null;
-    estimatedTotalCostINR?: number | null;
-    city?: string;
-  } | null>(null);
   const [linkProjectChoice, setLinkProjectChoice] = useState<'none' | 'saved' | 'current'>('none');
-
-  // Cashfree Pending Payment State
-  const [paymentPendingState, setPaymentPendingState] = useState<{
-    requestId: string;
-    orderId: string;
-    paymentSessionId: string;
-    environment?: string;
-    message: string;
-  } | null>(null);
-  const [isCheckingPaymentStatus, setIsCheckingPaymentStatus] = useState(false);
 
   // Confirmation result
   const [confirmedRequest, setConfirmedRequest] = useState<ConsultationRequest | null>(null);
-
-  const normHomeownerPhone = normalizeIndianPhoneNumber(homeownerPhone);
-
-  const handlePhoneChange = (val: string) => {
-    setHomeownerPhone(val);
-    setErrorMessage(null);
-  };
 
   // Set min date to tomorrow
   const tomorrowStr = React.useMemo(() => {
@@ -117,19 +81,11 @@ export const ConsultationBookingModal: React.FC<ConsultationBookingModalProps> =
     if (isOpen) {
       setStep(1);
       setErrorMessage(null);
-      setPaymentPendingState(null);
       setPreferredDate(tomorrowStr);
-      if (initialTopic) setConsultationTopic(initialTopic);
-      // Pre-fill from customer account if logged in and fields not yet filled
-      if (user) {
-        if (!homeownerName && user.name) setHomeownerName(user.name);
-        if (!homeownerEmail && user.email) setHomeownerEmail(user.email);
-        if (!homeownerPhone && user.phone) setHomeownerPhone(user.phone);
-      }
       // Pre-fill location from consultant city or wizard
       if (wizard.city) setProjectLocation(wizard.city);
     }
-  }, [isOpen, tomorrowStr, wizard.city, initialTopic, user]);
+  }, [isOpen, tomorrowStr, wizard.city]);
 
   useEffect(() => {
     if (isOpen) {
@@ -154,15 +110,7 @@ export const ConsultationBookingModal: React.FC<ConsultationBookingModalProps> =
 
   // Handle Project Linking selection
   const handleSelectSavedProject = (projectId: string) => {
-    if (!isAuthenticated) {
-      setErrorMessage(
-        'Please sign in to your Hutty customer account to link a saved project. Your consultation form entries will be saved.'
-      );
-      return;
-    }
-    setErrorMessage(null);
     setLinkedProjectId(projectId);
-    setAttachedSnapshot(null);
     setLinkProjectChoice('saved');
     const selected = savedEstimations.find((e) => e.id === projectId);
     if (selected) {
@@ -172,25 +120,14 @@ export const ConsultationBookingModal: React.FC<ConsultationBookingModalProps> =
   };
 
   const handleSelectCurrentProject = () => {
-    setErrorMessage(null);
-    setLinkedProjectId(null); // Snapshot does not link to a saved database project
-    setAttachedSnapshot({
-      source: 'calculator_snapshot',
-      houseType: wizard.houseType || 'Independent Villa / House',
-      totalBUASqFt: result.area?.totalBUASqFt || null,
-      estimatedTotalCostINR: result.budget?.totalProjectCost || null,
-      floors: wizard.floors || 2,
-      city: wizard.city || projectLocation || 'Bangalore',
-    });
+    setLinkedProjectId(result.report?.projectId || 'current-workspace-project');
     setLinkProjectChoice('current');
     if (wizard.city) setProjectLocation(wizard.city);
     if (wizard.houseType) setProjectType(wizard.houseType);
   };
 
   const handleClearProjectLink = () => {
-    setErrorMessage(null);
     setLinkedProjectId(null);
-    setAttachedSnapshot(null);
     setLinkProjectChoice('none');
   };
 
@@ -221,281 +158,30 @@ export const ConsultationBookingModal: React.FC<ConsultationBookingModalProps> =
   const handleProceedToStep2 = (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateStep1()) return;
-    consultationAnalytics.track({
-      eventName: 'consultation_slot_selected',
-      consultantId: consultant?.id,
-      slotPreference: `${preferredDate} ${preferredTime}`,
-    });
     setStep(2);
-  };
-
-  // Launch Cashfree modal checkout helper
-  const launchCashfreeModal = async (
-    paymentSessionId: string,
-    orderId: string,
-    reqId: string,
-    environment?: string
-  ) => {
-    if (import.meta.env?.VITE_INVESTOR_DEMO === 'true' || isInvestorDemoEnabled()) {
-      setErrorMessage('Payment gateway SDK is disabled in Investor Demo mode.');
-      return;
-    }
-    if (import.meta.env?.VITE_INVESTOR_DEMO !== 'true') {
-    const cleanSessionId = typeof paymentSessionId === 'string' ? paymentSessionId.trim() : '';
-    if (!cleanSessionId) {
-      setErrorMessage('Cashfree payment session is missing or expired. Please retry initiating your booking.');
-      consultationAnalytics.track({
-        eventName: 'consultation_payment_failed',
-        metadata: { error: 'Empty or invalid paymentSessionId passed to launchCashfreeModal' },
-      });
-      return;
-    }
-
-    if (!(window as any).Cashfree) {
-      await new Promise((resolve, reject) => {
-        const script = document.createElement('script');
-        script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js';
-        script.async = true;
-        script.onload = () => resolve(true);
-        script.onerror = () => reject(new Error('Failed to load Cashfree checkout script'));
-        document.head.appendChild(script);
-      });
-    }
-
-    const mode =
-      environment === 'PROD' || environment === 'PRODUCTION'
-        ? 'production'
-        : 'sandbox';
-    const cashfree = (window as any).Cashfree({ mode });
-    cashfree
-      .checkout({
-        paymentSessionId: cleanSessionId,
-        redirectTarget: '_modal',
-      })
-      .then(async (result: any) => {
-        if (result?.error) {
-          setErrorMessage(result.error.message || 'Cashfree payment was cancelled.');
-          consultationAnalytics.track({
-            eventName: 'consultation_payment_failed',
-            metadata: { error: result.error.message },
-          });
-          return;
-        }
-        await handleCheckPaymentStatus(reqId, orderId, cleanSessionId);
-      })
-      .catch((cfErr: any) => {
-        const msg = cfErr?.message || 'Cashfree checkout error';
-        setErrorMessage(msg);
-        consultationAnalytics.track({
-          eventName: 'consultation_payment_failed',
-          metadata: { error: msg },
-        });
-      });
-    }
-  };
-
-  // Safe payment verification check: handles PAID, PENDING, and errors separately
-  const handleCheckPaymentStatus = async (
-    reqId: string,
-    orderId: string,
-    paymentSessionId: string
-  ) => {
-    setIsCheckingPaymentStatus(true);
-    setErrorMessage(null);
-    try {
-      const verified: any = await verifyPayment(reqId, {
-        gatewayOrderId: orderId,
-        gatewayPaymentId: `cf_pay_${Date.now()}`,
-      });
-
-      if (verified?.isPending || verified?.paymentStatus === 'PENDING') {
-        // Payment is awaiting confirmation: Do NOT mark as failed! Do NOT show red error!
-        setPaymentPendingState({
-          requestId: reqId,
-          orderId,
-          paymentSessionId: (paymentSessionId || '').trim(),
-          message:
-            verified.message ||
-            'Payment is awaiting confirmation. Complete payment in Cashfree or check your payment status.',
-        });
-        return;
-      }
-
-      // Verified PAID
-      consultationAnalytics.track({
-        eventName: 'consultation_payment_succeeded',
-        referenceId: verified.publicReference,
-        amount: LAUNCH_CONSULTATION_PRICE_INR,
-      });
-      consultationAnalytics.track({
-        eventName: 'consultation_booking_confirmed',
-        referenceId: verified.publicReference,
-      });
-      setPaymentPendingState(null);
-      setConfirmedRequest(verified);
-      setStep(4);
-    } catch (verErr: any) {
-      setErrorMessage(verErr.message || 'Payment verification failed with Cashfree.');
-      consultationAnalytics.track({
-        eventName: 'consultation_payment_failed',
-        metadata: { error: verErr.message },
-      });
-    } finally {
-      setIsCheckingPaymentStatus(false);
-    }
-  };
-
-  const handleResumePayment = async () => {
-    if (!paymentPendingState) return;
-    let sessionToResume = paymentPendingState.paymentSessionId?.trim();
-    if (!sessionToResume && paymentPendingState.orderId) {
-      try {
-        const statusRes = await fetch(getApiUrl(`/api/v1/cashfree/status/${encodeURIComponent(paymentPendingState.orderId)}`));
-        if (statusRes.ok) {
-          const statusJson = await statusRes.json();
-          const orderData = statusJson?.data?.order;
-          sessionToResume = (orderData?.payment_session_id || orderData?.paymentSessionId || '').trim();
-        }
-      } catch (err) {
-        console.warn('[Consultation] Failed to query order status to resume payment:', err);
-      }
-    }
-    if (!sessionToResume) {
-      setPaymentPendingState(null);
-      setErrorMessage(
-        'Previous payment session is unavailable or expired. You can now start a fresh payment attempt.'
-      );
-      return;
-    }
-    setErrorMessage(null);
-    await launchCashfreeModal(
-      sessionToResume,
-      paymentPendingState.orderId,
-      paymentPendingState.requestId,
-      paymentPendingState.environment
-    );
   };
 
   // Handle Final Payment & Request Submission
   const handleInitiatePaymentAndSubmit = async () => {
     if (!consultant) return;
     setErrorMessage(null);
-
-    // If an order is already pending, resume payment instead of creating a duplicate order
-    if (paymentPendingState) {
-      await handleResumePayment();
-      return;
-    }
-
-    consultationAnalytics.track({
-      eventName: 'consultation_checkout_started',
-      consultantId: consultant.id,
-      amount: LAUNCH_CONSULTATION_PRICE_INR,
-    });
     try {
       // 1. Submit booking details to backend (Strictly resolves to ₹1,499)
       const bookingData = await submitBooking({
         consultantId: consultant.id,
         homeownerName: homeownerName.trim(),
-        homeownerPhone: normHomeownerPhone.isValid ? normHomeownerPhone.e164 : homeownerPhone.trim(),
+        homeownerPhone: homeownerPhone.trim(),
         homeownerEmail: homeownerEmail.toLowerCase().trim(),
-        projectId: linkProjectChoice === 'saved' ? linkedProjectId : null,
-        projectSnapshot: linkProjectChoice === 'current' ? attachedSnapshot : null,
+        projectId: linkedProjectId,
         projectLocation: projectLocation.trim(),
         projectType: projectType.trim(),
         consultationTopic,
         message: message.trim() || null,
         preferredDate,
         preferredTime,
-        verificationToken: undefined,
       });
 
-      if (isInvestorDemoEnabled()) {
-        setPaymentPendingState(null);
-        setConfirmedRequest(bookingData.request);
-        setStep(4);
-        return;
-      }
-
-      const { request, payment, razorpayOptions, cashfreeOptions } = bookingData;
-
-      const isCashfree =
-        payment.gateway === 'CASHFREE' ||
-        cashfreeOptions?.gateway === 'CASHFREE' ||
-        Boolean(cashfreeOptions?.paymentSessionId || cashfreeOptions?.payment_session_id);
-
-      let cfSessionId = (
-        cashfreeOptions?.paymentSessionId ||
-        cashfreeOptions?.payment_session_id ||
-        payment?.paymentSessionId ||
-        (payment as any)?.payment_session_id ||
-        (bookingData as any)?.paymentSessionId ||
-        (bookingData as any)?.payment_session_id ||
-        ''
-      )
-        .toString()
-        .trim();
-
-      const cfOrderId = cashfreeOptions?.orderId || payment.gatewayOrderId;
-      const cfEnv =
-        cashfreeOptions?.environment ||
-        (payment as any)?.environment ||
-        'TEST';
-
-      // 1. Cashfree Checkout Flow
-      if (isCashfree) {
-        // Fallback: If session ID was omitted in the booking response (e.g. deployed backend version mismatch),
-        // query Cashfree order status directly using orderId to retrieve active payment session ID
-        if (!cfSessionId && cfOrderId) {
-          try {
-            const statusRes = await fetch(getApiUrl(`/api/v1/cashfree/status/${encodeURIComponent(cfOrderId)}`));
-            if (statusRes.ok) {
-              const statusJson = await statusRes.json();
-              const orderData = statusJson?.data?.order;
-              cfSessionId = (
-                orderData?.payment_session_id ||
-                orderData?.paymentSessionId ||
-                ''
-              ).toString().trim();
-            }
-          } catch (statusErr) {
-            console.warn('[Consultation] Fallback order status query failed:', statusErr);
-          }
-        }
-
-        if (!cfSessionId) {
-          setErrorMessage('Unable to initialize Cashfree payment session. Please retry or contact support.');
-          consultationAnalytics.track({
-            eventName: 'consultation_payment_failed',
-            metadata: { error: 'Missing Cashfree paymentSessionId in booking response and status query' },
-          });
-          return;
-        }
-
-        // Store pending state so user can resume without generating duplicate booking
-        setPaymentPendingState({
-          requestId: request.id,
-          orderId: cfOrderId,
-          paymentSessionId: cfSessionId,
-          environment: cfEnv,
-          message:
-            'Payment has been initiated. Complete checkout in Cashfree or check your payment status.',
-        });
-
-        try {
-          await launchCashfreeModal(
-            cfSessionId,
-            cfOrderId,
-            request.id,
-            cfEnv
-          );
-          return;
-        } catch (cfErr: any) {
-          console.warn('[Consultation] Cashfree SDK modal error:', cfErr.message);
-          setErrorMessage(cfErr.message || 'Failed to open Cashfree checkout modal. Please try again.');
-          return;
-        }
-      }
+      const { request, payment, razorpayOptions } = bookingData;
 
       // 2. Razorpay Checkout Flow
       // Check if Razorpay client SDK is available in the window
@@ -518,33 +204,15 @@ export const ConsultationBookingModal: React.FC<ConsultationBookingModalProps> =
                 gatewayPaymentId: response.razorpay_payment_id,
                 gatewaySignature: response.razorpay_signature,
               });
-              consultationAnalytics.track({
-                eventName: 'consultation_payment_succeeded',
-                referenceId: verified.publicReference,
-                amount: LAUNCH_CONSULTATION_PRICE_INR,
-              });
-              consultationAnalytics.track({
-                eventName: 'consultation_booking_confirmed',
-                referenceId: verified.publicReference,
-              });
-              setPaymentPendingState(null);
               setConfirmedRequest(verified);
               setStep(4);
             } catch (err: any) {
               setErrorMessage(err.message || 'Payment verification failed.');
-              consultationAnalytics.track({
-                eventName: 'consultation_payment_failed',
-                metadata: { error: err.message },
-              });
             }
           },
           modal: {
             ondismiss: () => {
               setErrorMessage('Payment was cancelled. You can retry whenever ready.');
-              consultationAnalytics.track({
-                eventName: 'consultation_payment_failed',
-                metadata: { reason: 'User dismissed modal' },
-              });
             },
           },
         });
@@ -553,46 +221,15 @@ export const ConsultationBookingModal: React.FC<ConsultationBookingModalProps> =
         // Development Sandbox / Direct Verification
         // In local development or test environment, simulate the verified gateway callback with real backend signature validation
         const simulatedPaymentId = `pay_sim_${Date.now()}`;
-        const verified: any = await verifyPayment(request.id, {
+        const verified = await verifyPayment(request.id, {
           gatewayOrderId: payment.gatewayOrderId,
           gatewayPaymentId: simulatedPaymentId,
         });
-        if (verified?.isPending || verified?.paymentStatus === 'PENDING') {
-          setPaymentPendingState({
-            requestId: request.id,
-            orderId: payment.gatewayOrderId,
-            paymentSessionId: '',
-            message:
-              verified.message ||
-              'Payment is awaiting confirmation. Complete payment in Cashfree or check your payment status.',
-          });
-          return;
-        }
-        consultationAnalytics.track({
-          eventName: 'consultation_payment_succeeded',
-          referenceId: verified.publicReference,
-          amount: LAUNCH_CONSULTATION_PRICE_INR,
-        });
-        consultationAnalytics.track({
-          eventName: 'consultation_booking_confirmed',
-          referenceId: verified.publicReference,
-        });
-        setPaymentPendingState(null);
         setConfirmedRequest(verified);
         setStep(4);
       }
     } catch (err: any) {
-      if (err.message?.includes('Authentication required')) {
-        setErrorMessage(
-          'Authentication required to link your saved account project. Please sign in to your Hutty account, or select "Continue without linking a project" to proceed as a standalone consultation. Your filled consultation details have been preserved.'
-        );
-      } else {
-        setErrorMessage(err.message || 'An error occurred while booking. Please try again.');
-      }
-      consultationAnalytics.track({
-        eventName: 'consultation_payment_failed',
-        metadata: { error: err.message },
-      });
+      setErrorMessage(err.message || 'An error occurred while booking. Please try again.');
     }
   };
 
@@ -621,7 +258,7 @@ export const ConsultationBookingModal: React.FC<ConsultationBookingModalProps> =
             initial="initial"
             animate="animate"
             exit="exit"
-            className="relative z-10 bg-white rounded-3xl p-4 sm:p-7 max-w-2xl w-full shadow-2xl border border-[#E3E8E2] my-8 text-left space-y-6 max-h-[92vh] overflow-y-auto"
+            className="relative z-10 bg-white rounded-3xl p-5 sm:p-8 max-w-2xl w-full shadow-2xl border border-[#E3E8E2] my-8 text-left space-y-6 max-h-[92vh] overflow-y-auto"
           >
         {/* Header */}
         <div className="flex items-start justify-between pb-4 border-b border-[#E3E8E2]">
@@ -654,12 +291,12 @@ export const ConsultationBookingModal: React.FC<ConsultationBookingModalProps> =
 
         {/* Step Progress Indicators */}
         {step !== 4 && (
-          <div className="flex items-center justify-between text-[11px] sm:text-xs font-bold text-[#4B5563] bg-[#F8F8F6] p-2.5 rounded-xl border border-[#E3E8E2] gap-1 overflow-x-auto">
-            <span className={`shrink-0 ${step === 1 ? 'text-[#1B3D34]' : ''}`}>1. Details</span>
-            <span className="shrink-0 text-[#E3E8E2]">→</span>
-            <span className={`shrink-0 ${step === 2 ? 'text-[#1B3D34]' : ''}`}>2. Project Link</span>
-            <span className="shrink-0 text-[#E3E8E2]">→</span>
-            <span className={`shrink-0 ${step === 3 ? 'text-[#1B3D34]' : ''}`}>3. Pay {LAUNCH_CONSULTATION_PRICE_DISPLAY}</span>
+          <div className="flex items-center justify-between text-xs font-bold text-[#4B5563] bg-[#F8F8F6] p-2.5 rounded-xl border border-[#E3E8E2]">
+            <span className={step === 1 ? 'text-[#1B3D34]' : ''}>1. Consultation Details</span>
+            <span>→</span>
+            <span className={step === 2 ? 'text-[#1B3D34]' : ''}>2. Optional Project Link</span>
+            <span>→</span>
+            <span className={step === 3 ? 'text-[#1B3D34]' : ''}>3. Review &amp; Pay {LAUNCH_CONSULTATION_PRICE_DISPLAY}</span>
           </div>
         )}
 
@@ -723,16 +360,13 @@ export const ConsultationBookingModal: React.FC<ConsultationBookingModalProps> =
                 </label>
                 <div className="relative">
                   <Phone className="w-3.5 h-3.5 text-[#4B5563] absolute left-3 top-3" />
-                  <span className="text-[11px] font-mono font-bold text-[#52605B] absolute left-8 top-2.5 border-r border-[#E3E8E2] pr-1.5">
-                    +91
-                  </span>
                   <input
                     type="tel"
                     required
                     value={homeownerPhone}
-                    onChange={(e) => handlePhoneChange(e.target.value)}
-                    placeholder="98765 43210"
-                    className="w-full pl-16 pr-3 py-2 text-xs border border-[#E3E8E2] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1B3D34]"
+                    onChange={(e) => setHomeownerPhone(e.target.value)}
+                    placeholder="e.g. 9876543210"
+                    className="w-full pl-9 pr-3 py-2 text-xs border border-[#E3E8E2] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1B3D34]"
                   />
                 </div>
               </div>
@@ -923,14 +557,7 @@ export const ConsultationBookingModal: React.FC<ConsultationBookingModalProps> =
             {/* Saved Estimations List Option */}
             {savedEstimations && savedEstimations.length > 0 && (
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#1B3D34] block">Saved Estimations:</span>
-                  {!isAuthenticated && (
-                    <span className="text-[10px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
-                      Sign in required to link
-                    </span>
-                  )}
-                </div>
+                <span className="text-xs font-bold text-[#1B3D34] block">Saved Estimations:</span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
                   {savedEstimations.map((est) => {
                     const isSelected = linkProjectChoice === 'saved' && linkedProjectId === est.id;
@@ -1012,12 +639,7 @@ export const ConsultationBookingModal: React.FC<ConsultationBookingModalProps> =
 
               <div className="flex items-center justify-between">
                 <span className="text-[#4B5563]">Homeowner:</span>
-                <span className="font-semibold text-[#1B3D34]">{homeownerName}</span>
-              </div>
-
-              <div className="flex items-center justify-between">
-                <span className="text-[#4B5563]">Contact Mobile:</span>
-                <span className="font-semibold text-[#1B3D34]">{homeownerPhone}</span>
+                <span className="font-semibold text-[#1B3D34]">{homeownerName} ({homeownerPhone})</span>
               </div>
 
               <div className="flex items-center justify-between">
@@ -1040,11 +662,7 @@ export const ConsultationBookingModal: React.FC<ConsultationBookingModalProps> =
               <div className="flex items-center justify-between">
                 <span className="text-[#4B5563]">Linked Project:</span>
                 <span className="font-semibold text-[#1B3D34]">
-                  {linkProjectChoice === 'saved' && linkedProjectId
-                    ? `${savedEstimations.find((e) => e.id === linkedProjectId)?.name || 'Saved Project'} (Account Linked)`
-                    : linkProjectChoice === 'current' && attachedSnapshot
-                    ? `Hutty Project Snapshot Attached (${attachedSnapshot.totalBUASqFt ? `${attachedSnapshot.totalBUASqFt} sq.ft` : 'Workspace'})`
-                    : 'None (Standalone Consultation)'}
+                  {linkedProjectId ? 'Hutty Project Snapshot Attached' : 'None (Standalone Consultation)'}
                 </span>
               </div>
 
@@ -1057,80 +675,25 @@ export const ConsultationBookingModal: React.FC<ConsultationBookingModalProps> =
               </div>
             </div>
 
-            {/* Cashfree Payment Awaiting Confirmation Banner */}
-            {paymentPendingState && (
-              <div className="p-4 bg-amber-50 rounded-2xl border border-amber-300 text-xs text-amber-900 space-y-3 animate-in fade-in">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 font-bold text-amber-950">
-                    <Clock className="w-4 h-4 text-amber-700 shrink-0 animate-pulse" />
-                    <span>Payment Awaiting Confirmation</span>
-                  </div>
-                  <span className="text-[10px] uppercase font-mono font-bold bg-amber-200/60 px-2 py-0.5 rounded text-amber-900">
-                    Order Active
-                  </span>
-                </div>
-                <p className="leading-relaxed">
-                  {paymentPendingState.message}
-                </p>
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={handleResumePayment}
-                    className="hutty-btn-primary px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
-                  >
-                    <CreditCard className="w-3.5 h-3.5" />
-                    <span>Resume Payment in Cashfree</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleCheckPaymentStatus(
-                        paymentPendingState.requestId,
-                        paymentPendingState.orderId,
-                        paymentPendingState.paymentSessionId
-                      )
-                    }
-                    disabled={isCheckingPaymentStatus}
-                    className="px-4 py-2 rounded-xl text-xs font-bold border border-amber-400 bg-white hover:bg-amber-100 text-amber-900 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${isCheckingPaymentStatus ? 'animate-spin' : ''}`} />
-                    <span>{isCheckingPaymentStatus ? 'Checking Status...' : 'Check Payment Status'}</span>
-                  </button>
-                </div>
-              </div>
-            )}
-
             {/* MANDATORY DISCLAIMER AS REQUESTED */}
-            {isInvestorDemoEnabled() ? (
-              <div className="p-4 bg-[#EBF3EF] rounded-2xl border border-[#D5E5DC] text-xs text-[#1B3D34] space-y-1.5">
-                <div className="flex items-center gap-2 font-bold">
-                  <ShieldCheck className="w-4 h-4 text-[#F28C28] shrink-0" />
-                  <span>Investor Demo Mode &bull; Simulated Booking (₹0 Charged)</span>
-                </div>
-                <p className="leading-relaxed text-[#4B5563]">
-                  Payment gateways (Cashfree &amp; Razorpay) are disabled in Investor Demo mode. Submitting simulates a consultation request locally with a <strong>DEMO</strong> reference and creates no real backend record or charge.
-                </p>
+            <div className="p-4 bg-amber-50/80 rounded-2xl border border-amber-200 text-xs text-amber-900 space-y-2">
+              <div className="flex items-center gap-2 font-bold text-amber-950">
+                <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>Important Scheduling Policy</span>
               </div>
-            ) : (
-              <div className="p-4 bg-amber-50/80 rounded-2xl border border-amber-200 text-xs text-amber-900 space-y-2">
-                <div className="flex items-center gap-2 font-bold text-amber-950">
-                  <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0" />
-                  <span>Important Scheduling Policy</span>
-                </div>
-                <p className="leading-relaxed">
-                  <strong>Payment confirms your consultation request</strong>, but the appointment is confirmed
-                  only after Hutty reviews and schedules it. Our administrative team will verify expert availability
-                  and send your confirmed schedule invitation.
-                </p>
-              </div>
-            )}
+              <p className="leading-relaxed">
+                <strong>Payment confirms your consultation request</strong>, but the appointment is confirmed
+                only after Hutty reviews and schedules it. Our administrative team will verify expert availability
+                and send your confirmed schedule invitation.
+              </p>
+            </div>
 
             {/* Step 3 Actions */}
             <div className="pt-3 flex items-center justify-between border-t border-[#E3E8E2]">
               <button
                 type="button"
                 onClick={() => setStep(2)}
-                disabled={isSubmittingBooking || isCheckingPaymentStatus}
+                disabled={isSubmittingBooking}
                 className="px-4 py-2 rounded-xl text-xs font-bold text-[#4B5563] hover:text-[#1B3D34] transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
@@ -1140,25 +703,11 @@ export const ConsultationBookingModal: React.FC<ConsultationBookingModalProps> =
               <button
                 type="button"
                 onClick={handleInitiatePaymentAndSubmit}
-                disabled={isSubmittingBooking || isCheckingPaymentStatus}
+                disabled={isSubmittingBooking}
                 className="hutty-btn-primary px-6 py-3 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer shadow-md hover:shadow-lg disabled:opacity-50"
               >
-                {isInvestorDemoEnabled() ? (
-                  <>
-                    <Sparkles className="w-3.5 h-3.5 text-[#F28C28]" />
-                    <span>{isSubmittingBooking ? 'Simulating Booking...' : 'Simulate Booking (Demo Only — ₹0)'}</span>
-                  </>
-                ) : paymentPendingState ? (
-                  <>
-                    <CreditCard className="w-3.5 h-3.5 text-[#F28C28]" />
-                    <span>Resume Payment</span>
-                  </>
-                ) : (
-                  <>
-                    <Lock className="w-3.5 h-3.5 text-[#F28C28]" />
-                    <span>{isSubmittingBooking ? 'Securing Request...' : `Pay ${LAUNCH_CONSULTATION_PRICE_DISPLAY} Online`}</span>
-                  </>
-                )}
+                <Lock className="w-3.5 h-3.5 text-[#F28C28]" />
+                <span>{isSubmittingBooking ? 'Securing Request...' : `Pay ${LAUNCH_CONSULTATION_PRICE_DISPLAY} Online`}</span>
               </button>
             </div>
           </div>
@@ -1174,15 +723,14 @@ export const ConsultationBookingModal: React.FC<ConsultationBookingModalProps> =
 
             <div>
               <span className="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300">
-                {isInvestorDemoEnabled() ? 'DEMO SIMULATED — NO REAL CHARGE' : 'Paid — Awaiting Admin Review'}
+                Paid — Awaiting Admin Review
               </span>
               <h3 className="text-2xl font-extrabold text-[#1B3D34] mt-3 font-heading">
-                {isInvestorDemoEnabled() ? 'Demo Consultation Simulated' : 'Consultation Request Received'}
+                Consultation Request Received
               </h3>
               <p className="text-xs sm:text-sm text-[#4B5563] mt-2 max-w-md mx-auto leading-relaxed">
-                {isInvestorDemoEnabled()
-                  ? 'This booking was simulated locally for investor demonstration. No real payment was processed and no backend record was created.'
-                  : 'Your payment has been received. Our team will review your request and assign the appropriate expert. Your consultation time will be confirmed separately.'}
+                Your payment has been received. Our team will review your request and assign the appropriate expert.
+                Your consultation time will be confirmed separately.
               </p>
             </div>
 
@@ -1199,17 +747,13 @@ export const ConsultationBookingModal: React.FC<ConsultationBookingModalProps> =
               </div>
 
               <div className="flex items-center justify-between">
-                <span className="text-[#4B5563]">{isInvestorDemoEnabled() ? 'Demo Fee (Simulated):' : 'Amount Paid:'}</span>
-                <span className="font-mono font-bold text-emerald-800">
-                  {isInvestorDemoEnabled() ? `₹0 Charged (List: ${LAUNCH_CONSULTATION_PRICE_DISPLAY})` : LAUNCH_CONSULTATION_PRICE_DISPLAY}
-                </span>
+                <span className="text-[#4B5563]">Amount Paid:</span>
+                <span className="font-mono font-bold text-emerald-800">{LAUNCH_CONSULTATION_PRICE_DISPLAY}</span>
               </div>
 
               <div className="flex items-center justify-between">
                 <span className="text-[#4B5563]">Status:</span>
-                <span className="font-bold text-[#F28C28]">
-                  {isInvestorDemoEnabled() ? 'DEMO — Simulated Request' : 'Paid — Awaiting Admin Review'}
-                </span>
+                <span className="font-bold text-[#F28C28]">Paid — Awaiting Admin Review</span>
               </div>
 
               <div className="flex items-center justify-between">

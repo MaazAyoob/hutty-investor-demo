@@ -13,48 +13,7 @@ import {
   ConsultationCategory,
   VALID_STATUS_TRANSITIONS,
   isValidStatusTransition,
-  mapCategoryToConsultantCategories,
-  CATEGORY_DETAILS,
-  POPULAR_SERVICES,
-  CanonicalConsultationCategory,
 } from '../constants/consultation.constants';
-import { CreateBookingRequestInput } from '../validators/consultation.validator';
-import { cashfreeService } from './cashfree.service';
-import { projectService } from './project.service';
-import { ENV } from '../config/env';
-import { otpService } from './otp.service';
-import { normalizeIndianPhoneNumber } from '../utils/phone';
-import { inMemoryCustomerUsers } from '../controllers/auth.controller';
-
-export interface ProfessionalApplicationEntity {
-  id: string;
-  fullName: string;
-  category: string;
-  email: string;
-  phone: string;
-  qualifications: string;
-  licenseNumber: string | null;
-  experienceYears: number;
-  city: string;
-  serviceAreas: string[];
-  expertise: string[];
-  portfolioLinks: string[];
-  consultationModes: string[];
-  proposedServices: string[];
-  proposedFeeINR: number;
-  documentsJson: any | null;
-  status: 'SUBMITTED' | 'UNDER_REVIEW' | 'MORE_INFO_REQUIRED' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
-  adminReviewerId: string | null;
-  adminReviewNotes: string | null;
-  reviewerNotes?: string | null;
-  reviewedBy?: string | null;
-  reviewedAt?: string | null;
-  rejectionReason: string | null;
-  approvedConsultantId: string | null;
-  consentGiven: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
 
 export interface ConsultantEntity {
   id: string;
@@ -67,7 +26,6 @@ export interface ConsultantEntity {
   city: string;
   serviceAreas: string[];
   about: string;
-  description?: string;
   specializations: string[];
   services: string[];
   active: boolean;
@@ -109,8 +67,6 @@ export interface ConsultationRequestEntity {
     | 'REJECTED'
     | 'CANCELLED';
   amountMinorUnits: number;
-  amountINR?: number;
-  amountPaise?: number;
   currency: string;
   createdAt: string;
   updatedAt: string;
@@ -125,12 +81,7 @@ export interface ConsultationPaymentEntity {
   gatewayOrderId: string;
   gatewayPaymentId: string | null;
   gatewaySignature: string | null;
-  paymentSessionId?: string | null;
-  payment_session_id?: string | null;
-  environment?: string;
   amountMinorUnits: number;
-  amountINR?: number;
-  amountPaise?: number;
   currency: string;
   status: 'PENDING' | 'PAID' | 'FAILED' | 'REFUND_PENDING' | 'REFUNDED';
   verifiedAt: string | null;
@@ -301,23 +252,14 @@ export class ConsultationService {
   private inMemoryRequests: ConsultationRequestEntity[] = [];
   private inMemoryPayments: ConsultationPaymentEntity[] = [];
   private inMemoryEvents: ConsultationEventEntity[] = [];
-  private inMemoryApplications: ProfessionalApplicationEntity[] = [];
 
   constructor() {
-    if (process.env.DATABASE_URL) {
-      try {
-        this.prisma = new PrismaClient();
-        this.syncSeedsToPrisma();
-      } catch {
-        this.prisma = null;
-      }
-    } else {
+    try {
+      this.prisma = new PrismaClient();
+      this.syncSeedsToPrisma();
+    } catch {
       this.prisma = null;
     }
-  }
-
-  private isDbConnected(): boolean {
-    return Boolean(this.prisma && process.env.DATABASE_URL);
   }
 
   /**
@@ -355,70 +297,34 @@ export class ConsultationService {
     }
   }
 
-  public clearInMemory(): void {
-    this.inMemoryRequests = [];
-    this.inMemoryPayments = [];
-    this.inMemoryEvents = [];
-    this.inMemoryApplications = [];
-  }
-
   // ═════════════════════════════════════════════════════════════════════════
   // PUBLIC CONSULTANTS
   // ═════════════════════════════════════════════════════════════════════════
 
-  public async getActiveConsultants(
-    params?:
-      | {
-          category?: string;
-          search?: string;
-          city?: string;
-        }
-      | string,
-    searchArg?: string,
-    cityArg?: string
-  ): Promise<ConsultantEntity[]> {
-    let category: string | undefined;
-    let search: string | undefined;
-    let city: string | undefined;
-
-    if (typeof params === 'string') {
-      category = params;
-      search = typeof searchArg === 'string' ? searchArg : undefined;
-      city = typeof cityArg === 'string' ? cityArg : undefined;
-    } else if (params && typeof params === 'object') {
-      category = params.category;
-      search = params.search;
-      city = params.city;
-    }
-
-    const mappedCategories = category && category !== 'ALL' ? mapCategoryToConsultantCategories(category) : [];
+  public async getActiveConsultants(params?: {
+    category?: string;
+    search?: string;
+    city?: string;
+  }): Promise<ConsultantEntity[]> {
+    const { category, search, city } = params || {};
 
     if (this.prisma) {
       try {
         const where: any = { active: true };
         if (category && category !== 'ALL') {
-          where.OR = [
-            { category: { equals: category, mode: 'insensitive' } },
-            ...mappedCategories.map((c) => ({ category: { equals: c, mode: 'insensitive' } })),
-          ];
+          where.category = { equals: category, mode: 'insensitive' };
         }
         if (city && city !== 'ALL') {
           where.city = { contains: city, mode: 'insensitive' };
         }
-        if (typeof search === 'string' && search.trim()) {
+        if (search && search.trim()) {
           const q = search.trim();
-          const searchConditions = [
+          where.OR = [
             { name: { contains: q, mode: 'insensitive' } },
             { title: { contains: q, mode: 'insensitive' } },
             { about: { contains: q, mode: 'insensitive' } },
             { specializations: { has: q } },
           ];
-          if (where.OR) {
-            where.AND = [{ OR: where.OR }, { OR: searchConditions }];
-            delete where.OR;
-          } else {
-            where.OR = searchConditions;
-          }
         }
 
         const consultants = await (this.prisma as any).consultant.findMany({
@@ -426,7 +332,7 @@ export class ConsultationService {
           orderBy: [{ featured: 'desc' }, { displayOrder: 'asc' }, { name: 'asc' }],
         });
 
-        if (Array.isArray(consultants)) {
+        if (consultants && consultants.length > 0) {
           return consultants.map(this.mapPrismaConsultant);
         }
       } catch {
@@ -437,13 +343,8 @@ export class ConsultationService {
     return this.inMemoryConsultants
       .filter((c) => {
         if (!c.active) return false;
-        if (category && category !== 'ALL') {
-          const catLower = category.toLowerCase();
-          const mappedLowers = mappedCategories.map((m) => m.toLowerCase());
-          const matchesCategory =
-            c.category.toLowerCase() === catLower ||
-            mappedLowers.includes(c.category.toLowerCase());
-          if (!matchesCategory) return false;
+        if (category && category !== 'ALL' && c.category.toLowerCase() !== category.toLowerCase()) {
+          return false;
         }
         if (
           city &&
@@ -453,7 +354,7 @@ export class ConsultationService {
         ) {
           return false;
         }
-        if (typeof search === 'string' && search.trim()) {
+        if (search && search.trim()) {
           const q = search.toLowerCase().trim();
           const matchName = c.name.toLowerCase().includes(q);
           const matchTitle = c.title.toLowerCase().includes(q);
@@ -469,17 +370,15 @@ export class ConsultationService {
       });
   }
 
-  public async getConsultantBySlug(slug: string, publicOnly = true): Promise<ConsultantEntity | null> {
+  public async getConsultantBySlug(slug: string): Promise<ConsultantEntity | null> {
     const cleanSlug = slug.toLowerCase().trim();
-    if (this.prisma && process.env.DATABASE_URL) {
+    if (this.prisma) {
       try {
         const consultant = await (this.prisma as any).consultant.findUnique({
           where: { slug: cleanSlug },
         });
         if (consultant) {
-          const mapped = this.mapPrismaConsultant(consultant);
-          if (publicOnly && !mapped.active) return null;
-          return mapped;
+          return this.mapPrismaConsultant(consultant);
         }
       } catch {
         // Fallback
@@ -487,9 +386,7 @@ export class ConsultationService {
     }
 
     const found = this.inMemoryConsultants.find((c) => c.slug.toLowerCase() === cleanSlug);
-    if (!found) return null;
-    if (publicOnly && !found.active) return null;
-    return found;
+    return found || null;
   }
 
   public async getConsultantById(id: string): Promise<ConsultantEntity | null> {
@@ -519,7 +416,7 @@ export class ConsultationService {
         const consultants = await (this.prisma as any).consultant.findMany({
           orderBy: [{ featured: 'desc' }, { displayOrder: 'asc' }, { name: 'asc' }],
         });
-        if (Array.isArray(consultants)) {
+        if (consultants && consultants.length > 0) {
           return consultants.map(this.mapPrismaConsultant);
         }
       } catch {
@@ -551,8 +448,7 @@ export class ConsultationService {
       experienceYears: Number(data.experienceYears) || 5,
       city: data.city?.trim() || 'Bangalore',
       serviceAreas: Array.isArray(data.serviceAreas) ? data.serviceAreas : [],
-      about: data.about?.trim() || data.description?.trim() || '',
-      description: data.about?.trim() || data.description?.trim() || '',
+      about: data.about.trim(),
       specializations: Array.isArray(data.specializations) ? data.specializations : [],
       services: Array.isArray(data.services) ? data.services : [],
       active: data.active !== undefined ? Boolean(data.active) : true,
@@ -562,23 +458,16 @@ export class ConsultationService {
       updatedAt: new Date().toISOString(),
     };
 
-    if (this.isDbConnected()) {
+    if (this.prisma) {
       try {
-        const { description: _ignoreDesc, ...prismaCreateData } = newConsultant as any;
         const created = await (this.prisma as any).consultant.create({
           data: {
-            ...prismaCreateData,
-            createdAt: new Date(),
-            updatedAt: new Date(),
+            ...newConsultant,
           },
         });
-        const mapped = this.mapPrismaConsultant(created);
-        this.inMemoryConsultants.unshift(mapped);
-        return mapped;
+        this.inMemoryConsultants.unshift(this.mapPrismaConsultant(created));
+        return this.mapPrismaConsultant(created);
       } catch (err: any) {
-        if (process.env.NODE_ENV === 'production') {
-          throw new Error('DURABLE_STORAGE_WRITE_FAILED: Failed to create consultant in database: ' + err.message);
-        }
         console.warn('[ConsultationService] Prisma createConsultant failed, using in-memory:', err.message);
       }
     }
@@ -593,13 +482,6 @@ export class ConsultationService {
       throw new Error(`Consultant with ID "${id}" not found`);
     }
 
-    const effectiveAbout =
-      data.about !== undefined
-        ? data.about.trim()
-        : data.description !== undefined
-        ? data.description.trim()
-        : existing.about;
-
     const updated: ConsultantEntity = {
       ...existing,
       name: data.name !== undefined ? data.name.trim() : existing.name,
@@ -609,8 +491,7 @@ export class ConsultationService {
       experienceYears: data.experienceYears !== undefined ? Number(data.experienceYears) : existing.experienceYears,
       city: data.city !== undefined ? data.city.trim() : existing.city,
       serviceAreas: data.serviceAreas !== undefined ? data.serviceAreas : existing.serviceAreas,
-      about: effectiveAbout,
-      description: effectiveAbout,
+      about: data.about !== undefined ? data.about.trim() : existing.about,
       specializations: data.specializations !== undefined ? data.specializations : existing.specializations,
       services: data.services !== undefined ? data.services : existing.services,
       active: data.active !== undefined ? Boolean(data.active) : existing.active,
@@ -619,24 +500,18 @@ export class ConsultationService {
       updatedAt: new Date().toISOString(),
     };
 
-    if (this.isDbConnected()) {
+    if (this.prisma) {
       try {
-        const { id: _ignoreId, createdAt: _ignoreCreated, description: _ignoreDesc, requests: _ignoreReq, ...prismaUpdateData } = updated as any;
         const res = await (this.prisma as any).consultant.update({
           where: { id },
           data: {
-            ...prismaUpdateData,
-            updatedAt: new Date(),
+            ...updated,
           },
         });
-        const mapped = this.mapPrismaConsultant(res);
         const index = this.inMemoryConsultants.findIndex((c) => c.id === id);
-        if (index !== -1) this.inMemoryConsultants[index] = mapped;
-        return mapped;
+        if (index !== -1) this.inMemoryConsultants[index] = this.mapPrismaConsultant(res);
+        return this.mapPrismaConsultant(res);
       } catch (err: any) {
-        if (process.env.NODE_ENV === 'production') {
-          throw new Error('DURABLE_STORAGE_WRITE_FAILED: Failed to update consultant in database: ' + err.message);
-        }
         console.warn('[ConsultationService] Prisma updateConsultant failed, using in-memory:', err.message);
       }
     }
@@ -650,48 +525,13 @@ export class ConsultationService {
 
   public async setConsultantStatus(
     id: string,
-    statusOrActive: boolean | { active: boolean; featured?: boolean },
-    featuredOrAdminEmail?: boolean | string,
+    active: boolean,
+    featured?: boolean,
     adminEmail = 'admin@hutty.in'
   ): Promise<ConsultantEntity> {
-    let active: boolean;
-    let featured: boolean | undefined;
-    let effectiveAdminEmail = adminEmail;
-
-    if (typeof statusOrActive === 'object' && statusOrActive !== null) {
-      active = Boolean(statusOrActive.active);
-      featured = statusOrActive.featured;
-      if (typeof featuredOrAdminEmail === 'string') {
-        effectiveAdminEmail = featuredOrAdminEmail;
-      }
-    } else {
-      active = Boolean(statusOrActive);
-      if (typeof featuredOrAdminEmail === 'boolean') {
-        featured = featuredOrAdminEmail;
-      } else if (typeof featuredOrAdminEmail === 'string') {
-        effectiveAdminEmail = featuredOrAdminEmail;
-      }
-    }
-
     const updateData: any = { active };
     if (featured !== undefined) updateData.featured = featured;
-    return this.updateConsultant(id, updateData, effectiveAdminEmail);
-  }
-
-  public async updateConsultantAdmin(
-    id: string,
-    data: any,
-    adminEmail = 'admin@hutty.in'
-  ): Promise<ConsultantEntity> {
-    return this.updateConsultant(id, data, adminEmail);
-  }
-
-  public async setConsultantActiveStatus(
-    id: string,
-    active: boolean,
-    adminEmail = 'admin@hutty.in'
-  ): Promise<ConsultantEntity> {
-    return this.setConsultantStatus(id, active, undefined, adminEmail);
+    return this.updateConsultant(id, updateData, adminEmail);
   }
 
   // ═════════════════════════════════════════════════════════════════════════
@@ -705,9 +545,23 @@ export class ConsultationService {
    * Project ownership is strictly verified if projectId is provided.
    */
   public async createBookingRequest(
-    data: CreateBookingRequestInput,
-    userContext?: { id?: string; email?: string },
-    options?: { enforcePhoneVerification?: boolean }
+    data: {
+      consultantId?: string | null;
+      homeownerName: string;
+      homeownerPhone: string;
+      homeownerEmail: string;
+      projectId?: string | null;
+      projectLocation: string;
+      projectType: string;
+      consultationTopic: string;
+      message?: string | null;
+      preferredDate: string;
+      preferredTime: string;
+      idempotencyKey?: string | null;
+      amount?: any; // Ignored maliciously sent client value
+      fee?: any;    // Ignored maliciously sent client value
+    },
+    userContext?: { id?: string; email?: string }
   ): Promise<{
     request: ConsultationRequestEntity;
     payment: ConsultationPaymentEntity;
@@ -719,17 +573,6 @@ export class ConsultationService {
       name: string;
       description: string;
       prefill: { name: string; email: string; contact: string };
-    };
-    cashfreeOptions?: {
-      orderId: string;
-      paymentSessionId?: string;
-      payment_session_id?: string;
-      amount: number;
-      orderAmount?: number;
-      amountMinorUnits: number;
-      currency: string;
-      gateway: string;
-      environment: string;
     };
   }> {
     // 1. Verify consultant exists and is active (if a specific consultant was chosen)
@@ -744,111 +587,62 @@ export class ConsultationService {
       }
     }
 
-    // 2. Validate optional linked project or snapshot if provided
+    // 2. Validate optional linked project if provided
     let projectSnapshot: any = null;
     if (data.projectId) {
       if (!userContext?.id) {
         throw new Error('Authentication required to link an existing project.');
       }
 
-      let project: any = null;
       if (this.prisma) {
-        try {
-          project = await (this.prisma as any).project.findUnique({
-            where: { id: data.projectId },
-            include: { configuration: true, calculation: true },
-          });
-        } catch {
-          project = null;
+        const project = await (this.prisma as any).project.findUnique({
+          where: { id: data.projectId },
+          include: { configuration: true, calculation: true },
+        });
+
+        if (!project) {
+          throw new Error('Linked project not found.');
         }
-      }
 
-      if (!project) {
-        project = await projectService.getProjectById(data.projectId);
-      }
+        if (project.ownerId !== userContext.id) {
+          throw new Error('Forbidden: You do not have permission to link this project.');
+        }
 
-      if (!project) {
-        throw new Error('Linked project not found.');
+        // Strict whitelist of public summary project attributes (never leak formulas/financial markups)
+        projectSnapshot = {
+          projectId: project.id,
+          projectName: project.name,
+          city: project.city,
+          houseType: project.configuration?.houseType || data.projectType,
+          floors: project.configuration?.floors || null,
+          totalBUASqFt: project.calculation?.totalBUASqFt || null,
+          estimatedTotalCostINR: project.calculation?.totalCostINR || null,
+        };
+      } else {
+        // In-memory fallback check
+        projectSnapshot = {
+          projectId: data.projectId,
+          projectName: 'My Residence',
+          city: data.projectLocation,
+          houseType: data.projectType,
+          floors: 2,
+          totalBUASqFt: null,
+          estimatedTotalCostINR: null,
+        };
       }
-
-      if (project.ownerId !== userContext.id && project.userId !== userContext.id) {
-        throw new Error('Forbidden: You do not have permission to link this project.');
-      }
-
-      // Strict whitelist of public summary project attributes (never leak formulas/financial markups)
-      projectSnapshot = {
-        projectId: project.id,
-        projectName: project.name || project.title || 'My Project',
-        city: project.city || data.projectLocation,
-        houseType: project.configuration?.houseType || data.projectType,
-        floors: project.configuration?.floors || null,
-        totalBUASqFt: project.calculation?.totalBUASqFt || null,
-        estimatedTotalCostINR: project.calculation?.totalCostINR || null,
-      };
-    } else if (data.projectSnapshot) {
-      // Attached calculator workspace snapshot (not a saved database project; no auth required)
-      projectSnapshot = {
-        source: 'calculator_snapshot',
-        houseType: typeof data.projectSnapshot.houseType === 'string' ? data.projectSnapshot.houseType : data.projectType,
-        floors: typeof data.projectSnapshot.floors === 'number' ? data.projectSnapshot.floors : null,
-        totalBUASqFt: typeof data.projectSnapshot.totalBUASqFt === 'number' ? data.projectSnapshot.totalBUASqFt : null,
-        estimatedTotalCostINR: typeof data.projectSnapshot.estimatedTotalCostINR === 'number' ? data.projectSnapshot.estimatedTotalCostINR : null,
-        city: typeof data.projectSnapshot.city === 'string' ? data.projectSnapshot.city : data.projectLocation,
-      };
     }
 
     // 3. Idempotency Check (double-click protection)
     const normalizedEmail = data.homeownerEmail.toLowerCase().trim();
-
-    // Check if customer account is disabled
-    if (userContext?.id || normalizedEmail) {
-      let isAccountDisabled = false;
-      const memUser = inMemoryCustomerUsers.get(normalizedEmail);
-      if (memUser && (memUser as any).disabled) isAccountDisabled = true;
-      if (!isAccountDisabled && this.prisma && userContext?.id) {
-        try {
-          const u = await (this.prisma as any).user.findUnique({
-            where: { id: userContext.id },
-            select: { disabled: true },
-          });
-          if (u?.disabled) isAccountDisabled = true;
-        } catch {}
-      }
-      if (isAccountDisabled) {
-        throw new Error('ACCOUNT_DISABLED: Your account has been disabled. Booking consultations is not permitted.');
-      }
-    }
     if (data.idempotencyKey) {
       const existingReq = await this.findRequestByIdempotencyKey(data.idempotencyKey);
       if (existingReq) {
         const existingPayment = await this.getPaymentByRequestId(existingReq.id);
         if (existingPayment) {
-          let cfPaymentSessionId: string | undefined = undefined;
-          if (existingPayment.gateway === 'CASHFREE' && cashfreeService.isConfigured()) {
-            try {
-              const order = await cashfreeService.getOrder(existingPayment.gatewayOrderId);
-              cfPaymentSessionId = order?.payment_session_id || order?.paymentSessionId;
-            } catch {}
-          }
           return {
             request: existingReq,
-            payment: {
-              ...existingPayment,
-              paymentSessionId: cfPaymentSessionId,
-              payment_session_id: cfPaymentSessionId,
-              environment: (process.env.CASHFREE_ENV || ENV.CASHFREE_ENV || 'TEST').toUpperCase(),
-            },
+            payment: existingPayment,
             razorpayOptions: this.buildRazorpayOptions(existingReq, existingPayment, consultant),
-            cashfreeOptions: existingPayment.gateway === 'CASHFREE' ? {
-              orderId: existingPayment.gatewayOrderId,
-              paymentSessionId: cfPaymentSessionId,
-              payment_session_id: cfPaymentSessionId,
-              amount: CONSULTATION_PRICE_INR,
-              amountMinorUnits: CONSULTATION_PRICE_PAISE,
-              currency: CONSULTATION_CURRENCY,
-              gateway: 'CASHFREE',
-              environment: (process.env.CASHFREE_ENV || ENV.CASHFREE_ENV || 'TEST').toUpperCase(),
-            } : undefined,
           };
         }
       }
@@ -857,130 +651,18 @@ export class ConsultationService {
     // Recent duplicate request check: within 60 seconds with same consultant, slot, and pending status
     const recentDuplicate = this.findRecentPendingBooking(
       normalizedEmail,
-      consultant ? consultant.id : null,
+      consultant ? consultant.id : 'hutty-expert-desk',
       data.preferredDate,
       data.preferredTime
     );
     if (recentDuplicate) {
       const payment = await this.getPaymentByRequestId(recentDuplicate.id);
       if (payment && payment.status === 'PENDING') {
-        let cfPaymentSessionId: string | undefined = undefined;
-        if (payment.gateway === 'CASHFREE' && cashfreeService.isConfigured()) {
-          try {
-            const order = await cashfreeService.getOrder(payment.gatewayOrderId);
-            cfPaymentSessionId = order?.payment_session_id || order?.paymentSessionId;
-          } catch {}
-        }
         return {
           request: recentDuplicate,
-          payment: {
-            ...payment,
-            paymentSessionId: cfPaymentSessionId,
-            payment_session_id: cfPaymentSessionId,
-            environment: (process.env.CASHFREE_ENV || ENV.CASHFREE_ENV || 'TEST').toUpperCase(),
-          },
+          payment,
           razorpayOptions: this.buildRazorpayOptions(recentDuplicate, payment, consultant),
-          cashfreeOptions: payment.gateway === 'CASHFREE' ? {
-            orderId: payment.gatewayOrderId,
-            paymentSessionId: cfPaymentSessionId,
-            payment_session_id: cfPaymentSessionId,
-            amount: CONSULTATION_PRICE_INR,
-            orderAmount: CONSULTATION_PRICE_INR,
-            amountMinorUnits: CONSULTATION_PRICE_PAISE,
-            currency: CONSULTATION_CURRENCY,
-            gateway: 'CASHFREE',
-            environment: (process.env.CASHFREE_ENV || ENV.CASHFREE_ENV || 'TEST').toUpperCase(),
-          } : undefined,
         };
-      }
-    }
-
-    // 3.5. Authoritative Phone Number Verification Guard
-    const normPhone = normalizeIndianPhoneNumber(data.homeownerPhone);
-    if (!normPhone.isValid) {
-      throw new Error(normPhone.error || 'Please enter a valid 10-digit Indian mobile number for booking.');
-    }
-
-    // OTP verification is postponed across the platform — do not enforce phone OTP unless explicitly requested
-    const shouldEnforce = options?.enforcePhoneVerification ?? false;
-
-    if (shouldEnforce) {
-      let isPhoneVerified = false;
-
-      // Case A: Authenticated customer with a verified matching phone
-      if (userContext?.id) {
-        let dbUser: any = null;
-        if (this.prisma) {
-          try {
-            dbUser = await (this.prisma as any).user.findUnique({
-              where: { id: userContext.id },
-              select: { id: true, phone: true, phoneVerifiedAt: true },
-            });
-          } catch {
-            dbUser = null;
-          }
-        }
-        if (!dbUser && userContext.email) {
-          const mem = inMemoryCustomerUsers.get(userContext.email.toLowerCase().trim());
-          if (mem && mem.id === userContext.id) {
-            dbUser = mem;
-          }
-        }
-
-        if (dbUser && dbUser.phone && dbUser.phoneVerifiedAt) {
-          const userNorm = normalizeIndianPhoneNumber(dbUser.phone);
-          if (userNorm.isValid && userNorm.e164 === normPhone.e164) {
-            isPhoneVerified = true;
-            console.log(`[ConsultationService] Phone verification satisfied by verified account phone: ${normPhone.masked}`);
-          }
-        }
-      }
-
-      // Case B, C, D: Unverified account phone, different booking phone, or guest/standalone booking
-      if (!isPhoneVerified) {
-        if (!data.verificationToken) {
-          throw new Error('Phone verification required before creating a consultation booking. Please verify your contact number with an SMS OTP.');
-        }
-
-        const grantResult = await otpService.consumeGrant(
-          data.verificationToken,
-          normPhone.e164,
-          'CONSULTATION_BOOKING'
-        );
-
-        if (!grantResult.valid) {
-          throw new Error(grantResult.error || 'Invalid or expired phone verification token. Please verify your contact number again.');
-        }
-
-        isPhoneVerified = true;
-        console.log(`[ConsultationService] Phone verification grant consumed successfully for ${normPhone.masked}`);
-
-        // If authenticated customer and the verified phone matches account phone or account phone is null:
-        if (userContext?.id) {
-          try {
-            if (this.prisma) {
-              const u = await (this.prisma as any).user.findUnique({
-                where: { id: userContext.id },
-                select: { id: true, phone: true },
-              });
-              if (u && (!u.phone || normalizeIndianPhoneNumber(u.phone).e164 === normPhone.e164)) {
-                await (this.prisma as any).user.update({
-                  where: { id: userContext.id },
-                  data: { phone: normPhone.e164, phoneVerifiedAt: new Date() },
-                });
-              }
-            }
-            if (userContext.email && inMemoryCustomerUsers.has(userContext.email.toLowerCase().trim())) {
-              const mem = inMemoryCustomerUsers.get(userContext.email.toLowerCase().trim());
-              if (mem && (!mem.phone || normalizeIndianPhoneNumber(mem.phone).e164 === normPhone.e164)) {
-                mem.phone = normPhone.e164;
-                mem.phoneVerifiedAt = new Date();
-              }
-            }
-          } catch (updateErr) {
-            console.warn('[ConsultationService] Non-fatal: failed to update account phone verification status:', updateErr);
-          }
-        }
       }
     }
 
@@ -991,31 +673,8 @@ export class ConsultationService {
     const requestId = `req-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
     const paymentId = `pay-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
 
-    const targetGateway = (data as any).gateway || (cashfreeService.isConfigured() ? 'CASHFREE' : 'RAZORPAY');
-
-    let gatewayOrderId: string;
-    let cfPaymentSessionId: string | undefined = undefined;
-
-    if (targetGateway === 'CASHFREE') {
-      const cfOrder = await cashfreeService.createOrder({
-        orderId: `order_cf_con_${Date.now()}_${randomSuffix}`,
-        orderAmount: CONSULTATION_PRICE_INR,
-        orderCurrency: CONSULTATION_CURRENCY,
-        customer: {
-          id: userContext?.id || `cust_${randomSuffix}`,
-          name: data.homeownerName,
-          email: normalizedEmail,
-          phone: normPhone.domestic,
-        },
-        orderNote: `Hutty Consultation with ${consultant ? consultant.name : 'Expert Desk'} (${publicReference})`,
-        returnUrl: `${ENV.FRONTEND_URL}/payment/status?order_id={order_id}`,
-        notifyUrl: `${ENV.BACKEND_URL}/api/v1/cashfree/webhook`,
-      });
-      gatewayOrderId = cfOrder.orderId;
-      cfPaymentSessionId = cfOrder.paymentSessionId;
-    } else {
-      gatewayOrderId = await this.createGatewayOrder(publicReference);
-    }
+    // Create real Razorpay order if API keys configured, or deterministic sandbox order ID
+    const gatewayOrderId = await this.createGatewayOrder(publicReference);
 
     const now = new Date().toISOString();
 
@@ -1029,16 +688,16 @@ export class ConsultationService {
       consultantNameSnapshot: consultant ? consultant.name : 'Hutty Expert Desk',
       consultantTitleSnapshot: consultant ? consultant.title : 'Senior Lead Architect / Engineer Review',
       homeownerName: data.homeownerName.trim(),
-      homeownerPhone: normPhone.e164,
+      homeownerPhone: data.homeownerPhone.trim(),
       homeownerEmail: normalizedEmail,
       projectId: data.projectId || null,
       projectSnapshot,
-      projectLocation: (data.projectLocation || 'Bangalore').trim(),
-      projectType: (data.projectType || 'Independent Residential House').trim(),
-      consultationTopic: (data.consultationTopic || 'General Consultation').trim(),
+      projectLocation: data.projectLocation.trim(),
+      projectType: data.projectType.trim(),
+      consultationTopic: data.consultationTopic.trim(),
       message: data.message?.trim() || null,
-      preferredDate: (data.preferredDate || new Date().toISOString().split('T')[0]).trim(),
-      preferredTime: (data.preferredTime || '10:00 AM').trim(),
+      preferredDate: data.preferredDate.trim(),
+      preferredTime: data.preferredTime.trim(),
       confirmedDateTime: null,
       status: 'AWAITING_REVIEW',
       amountMinorUnits: CONSULTATION_PRICE_PAISE, // Strict ₹1,499 source of truth
@@ -1050,13 +709,10 @@ export class ConsultationService {
     const paymentEntity: ConsultationPaymentEntity = {
       id: paymentId,
       consultationRequestId: requestId,
-      gateway: targetGateway,
+      gateway: 'RAZORPAY',
       gatewayOrderId,
       gatewayPaymentId: null,
       gatewaySignature: null,
-      paymentSessionId: cfPaymentSessionId,
-      payment_session_id: cfPaymentSessionId,
-      environment: (process.env.CASHFREE_ENV || ENV.CASHFREE_ENV || 'TEST').toUpperCase(),
       amountMinorUnits: CONSULTATION_PRICE_PAISE,
       currency: CONSULTATION_CURRENCY,
       status: 'PENDING',
@@ -1155,31 +811,9 @@ export class ConsultationService {
     );
 
     return {
-      request: {
-        ...requestEntity,
-        amountINR: requestEntity.amountMinorUnits / 100,
-        amountPaise: requestEntity.amountMinorUnits,
-      },
-      payment: {
-        ...paymentEntity,
-        amountINR: paymentEntity.amountMinorUnits / 100,
-        amountPaise: paymentEntity.amountMinorUnits,
-        paymentSessionId: cfPaymentSessionId,
-        payment_session_id: cfPaymentSessionId,
-        environment: (process.env.CASHFREE_ENV || ENV.CASHFREE_ENV || 'TEST').toUpperCase(),
-      },
+      request: requestEntity,
+      payment: paymentEntity,
       razorpayOptions: this.buildRazorpayOptions(requestEntity, paymentEntity, consultant),
-      cashfreeOptions: targetGateway === 'CASHFREE' ? {
-        orderId: paymentEntity.gatewayOrderId,
-        paymentSessionId: cfPaymentSessionId,
-        payment_session_id: cfPaymentSessionId,
-        amount: CONSULTATION_PRICE_INR,
-        orderAmount: CONSULTATION_PRICE_INR,
-        amountMinorUnits: CONSULTATION_PRICE_PAISE,
-        currency: CONSULTATION_CURRENCY,
-        gateway: targetGateway,
-        environment: (process.env.CASHFREE_ENV || ENV.CASHFREE_ENV || 'TEST').toUpperCase(),
-      } : undefined,
     };
   }
 
@@ -1199,9 +833,6 @@ export class ConsultationService {
   }): Promise<{
     success: boolean;
     reference: string;
-    id?: string;
-    status?: string;
-    topic?: string;
     message: string;
     data: any;
   }> {
@@ -1277,12 +908,8 @@ export class ConsultationService {
     return {
       success: true,
       reference: publicReference,
-      id: requestId,
-      status: 'RECEIVED',
-      topic: data.topic,
       message: 'Your enquiry has been received by our senior engineering desk. We will review your request and contact you within 24 hours.',
       data: {
-        id: requestId,
         reference: publicReference,
         status: 'AWAITING_REVIEW',
         topic: data.topic,
@@ -1307,17 +934,9 @@ export class ConsultationService {
       gatewayOrderId: string;
       gatewayPaymentId: string;
       gatewaySignature?: string;
-      isWebhookVerified?: boolean;
     }
-  ): Promise<{
-    request: ConsultationRequestEntity;
-    payment: ConsultationPaymentEntity;
-    isPending?: boolean;
-    paymentStatus?: 'PAID' | 'PENDING' | 'FAILED' | 'AMOUNT_MISMATCH';
-    message?: string;
-  }> {
-    const { gatewayOrderId, gatewaySignature } = paymentDetails;
-    let gatewayPaymentId = paymentDetails.gatewayPaymentId;
+  ): Promise<{ request: ConsultationRequestEntity; payment: ConsultationPaymentEntity }> {
+    const { gatewayOrderId, gatewayPaymentId, gatewaySignature } = paymentDetails;
 
     // 1. Locate request
     const request = await this.getRequestById(requestId);
@@ -1333,67 +952,29 @@ export class ConsultationService {
 
     // 3. Idempotent check: if already verified as PAID, return immediately without duplicate side-effects
     if (payment.status === 'PAID') {
-      return { request, payment, isPending: false, paymentStatus: 'PAID' };
+      return { request, payment };
     }
 
-    // 4. Gateway-specific verification:
-    if (payment.gateway === 'CASHFREE') {
-      if (paymentDetails.isWebhookVerified) {
-        // Authenticated and verified via cryptographic signed Cashfree webhook
-      } else if (cashfreeService.isConfigured()) {
-        const verification = await cashfreeService.verifyOrderPayment(
-          gatewayOrderId,
-          payment.amountMinorUnits / 100
-        );
-
-        if (verification.paymentStatus === 'PENDING') {
-          // Cashfree order status is ACTIVE / payment is awaiting confirmation
-          // Do NOT mark as failed. Do NOT throw an error. Do NOT mark as paid.
-          return {
-            request,
-            payment,
-            isPending: true,
-            paymentStatus: 'PENDING',
-            message: 'Payment is awaiting confirmation. Complete payment in Cashfree or check your payment status.',
-          };
-        }
-
-        if (!verification.verified) {
-          await this.recordPaymentFailure(
-            payment.id,
-            gatewayPaymentId,
-            `Cashfree verification failed: ${verification.message}`
-          );
-          throw new Error(
-            `Payment verification failed with Cashfree: ${verification.message || 'Payment not successful'}`
-          );
-        }
-        if (verification.cfPaymentId) {
-          gatewayPaymentId = verification.cfPaymentId;
-        }
+    // 4. Strict Cryptographic Signature Verification
+    const keySecret = process.env.RAZORPAY_KEY_SECRET;
+    if (keySecret) {
+      if (!gatewaySignature) {
+        await this.recordPaymentFailure(payment.id, gatewayPaymentId, 'Missing payment signature');
+        throw new Error('Payment verification failed: gateway signature is required.');
       }
-    } else {
-      // Strict Cryptographic Signature Verification for Razorpay
-      const keySecret = process.env.RAZORPAY_KEY_SECRET;
-      if (keySecret) {
-        if (!gatewaySignature) {
-          await this.recordPaymentFailure(payment.id, gatewayPaymentId, 'Missing payment signature');
-          throw new Error('Payment verification failed: gateway signature is required.');
-        }
 
-        const generatedSignature = crypto
-          .createHmac('sha256', keySecret)
-          .update(`${gatewayOrderId}|${gatewayPaymentId}`)
-          .digest('hex');
+      const generatedSignature = crypto
+        .createHmac('sha256', keySecret)
+        .update(`${gatewayOrderId}|${gatewayPaymentId}`)
+        .digest('hex');
 
-        const isSignatureValid =
-          generatedSignature.length === gatewaySignature.length &&
-          crypto.timingSafeEqual(Buffer.from(generatedSignature), Buffer.from(gatewaySignature));
+      const isSignatureValid =
+        generatedSignature.length === gatewaySignature.length &&
+        crypto.timingSafeEqual(Buffer.from(generatedSignature), Buffer.from(gatewaySignature));
 
-        if (!isSignatureValid) {
-          await this.recordPaymentFailure(payment.id, gatewayPaymentId, 'Invalid payment signature');
-          throw new Error('Payment verification failed: cryptographic signature mismatch.');
-        }
+      if (!isSignatureValid) {
+        await this.recordPaymentFailure(payment.id, gatewayPaymentId, 'Invalid payment signature');
+        throw new Error('Payment verification failed: cryptographic signature mismatch.');
       }
     }
 
@@ -1480,7 +1061,7 @@ export class ConsultationService {
 
     this.inMemoryEvents.unshift(event);
 
-    return { request: updatedRequest, payment: updatedPayment, isPending: false, paymentStatus: 'PAID' };
+    return { request: updatedRequest, payment: updatedPayment };
   }
 
   // ═════════════════════════════════════════════════════════════════════════
@@ -1712,27 +1293,20 @@ export class ConsultationService {
       }
     }
 
-    // Merge in-memory requests not already present in database result
-    const inMemMatching = this.inMemoryRequests.filter((r) => {
-      if (status && status !== 'ALL' && r.status !== status) return false;
-      if (search && search.trim()) {
-        const q = search.toLowerCase().trim();
-        const matchRef = r.publicReference.toLowerCase().includes(q);
-        const matchName = r.homeownerName.toLowerCase().includes(q);
-        const matchEmail = r.homeownerEmail.toLowerCase().includes(q);
-        const matchPhone = r.homeownerPhone.includes(q);
-        if (!matchRef && !matchName && !matchEmail && !matchPhone) return false;
-      }
-      return true;
-    });
-
-    for (const im of inMemMatching) {
-      if (!allRequests.some((r) => r.id === im.id || r.publicReference === im.publicReference)) {
-        allRequests.push(im);
-      }
+    if (allRequests.length === 0) {
+      allRequests = this.inMemoryRequests.filter((r) => {
+        if (status && status !== 'ALL' && r.status !== status) return false;
+        if (search && search.trim()) {
+          const q = search.toLowerCase().trim();
+          const matchRef = r.publicReference.toLowerCase().includes(q);
+          const matchName = r.homeownerName.toLowerCase().includes(q);
+          const matchEmail = r.homeownerEmail.toLowerCase().includes(q);
+          const matchPhone = r.homeownerPhone.includes(q);
+          if (!matchRef && !matchName && !matchEmail && !matchPhone) return false;
+        }
+        return true;
+      });
     }
-
-    allRequests.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
     // Attach latest payment & consultant references for in-memory if needed
     for (const req of allRequests) {
@@ -1751,7 +1325,7 @@ export class ConsultationService {
     const pool = this.inMemoryRequests.length > allRequests.length ? this.inMemoryRequests : allRequests;
     const stats = {
       total: pool.length,
-      paid: pool.filter((r) => r.payments?.some((p) => p.status === 'PAID')).length,
+      paid: pool.filter((r) => r.payments?.some((p) => p.status === 'PAID') || r.status !== 'CANCELLED').length,
       awaitingReview: pool.filter((r) => r.status === 'AWAITING_REVIEW').length,
       assigned: pool.filter((r) => r.status === 'ASSIGNED' || r.status === 'UNDER_REVIEW').length,
       scheduled: pool.filter((r) => r.status === 'SCHEDULED').length,
@@ -1798,9 +1372,6 @@ export class ConsultationService {
   ): Promise<ConsultationRequestEntity> {
     const request = await this.getRequestById(requestId);
     if (!request) throw new Error(`Request "${requestId}" not found.`);
-
-    // Authoritative backend payment guard: verified payment required before consultant assignment
-    await this.assertConsultationPaymentVerified(requestId, 'assign a consultant to');
 
     const consultant = await this.getConsultantById(consultantId);
     if (!consultant) throw new Error(`Consultant "${consultantId}" not found.`);
@@ -1879,9 +1450,6 @@ export class ConsultationService {
   ): Promise<ConsultationRequestEntity> {
     const request = await this.getRequestById(requestId);
     if (!request) throw new Error(`Request "${requestId}" not found.`);
-
-    // Authoritative backend payment guard: verified payment required before scheduling appointment
-    await this.assertConsultationPaymentVerified(requestId, 'schedule an appointment for');
 
     const now = new Date().toISOString();
     const formattedSchedule = new Date(confirmedDateTime).toLocaleString('en-IN', {
@@ -1962,12 +1530,6 @@ export class ConsultationService {
       throw new Error(
         `Invalid status transition: cannot change from "${prevStatus}" to "${status}". Allowed transitions: [${allowed.join(', ')}]`
       );
-    }
-
-    // Authoritative backend payment guard: verified payment required before advancing into paid-service delivery states.
-    // Non-paid administrative cleanup operations (CANCELLED, REJECTED) do not require payment.
-    if (status !== 'CANCELLED' && status !== 'REJECTED') {
-      await this.assertConsultationPaymentVerified(requestId, `transition status to "${status}" for`);
     }
 
     const now = new Date().toISOString();
@@ -2137,7 +1699,7 @@ export class ConsultationService {
 
   private findRecentPendingBooking(
     email: string,
-    consultantId: string | null,
+    consultantId: string,
     preferredDate: string,
     preferredTime: string
   ): ConsultationRequestEntity | null {
@@ -2146,7 +1708,7 @@ export class ConsultationService {
       this.inMemoryRequests.find(
         (r) =>
           r.homeownerEmail.toLowerCase() === email &&
-          (r.consultantId || null) === (consultantId || null) &&
+          r.consultantId === consultantId &&
           r.preferredDate === preferredDate &&
           r.preferredTime === preferredTime &&
           r.status === 'AWAITING_REVIEW' &&
@@ -2168,7 +1730,7 @@ export class ConsultationService {
     return this.inMemoryRequests.find((r) => r.idempotencyKey === key) || null;
   }
 
-  public async getRequestById(id: string): Promise<ConsultationRequestEntity | null> {
+  private async getRequestById(id: string): Promise<ConsultationRequestEntity | null> {
     if (this.prisma) {
       try {
         const req = await (this.prisma as any).consultationRequest.findUnique({
@@ -2189,25 +1751,20 @@ export class ConsultationService {
     };
   }
 
-  public async getPaymentByOrderId(gatewayOrderId: string): Promise<ConsultationPaymentEntity | null> {
+  private async getPaymentByOrderId(gatewayOrderId: string): Promise<ConsultationPaymentEntity | null> {
     if (this.prisma) {
       try {
         const pay = await (this.prisma as any).consultationPayment.findUnique({
           where: { gatewayOrderId },
         });
         if (pay) return this.mapPrismaPayment(pay);
-        return null;
-      } catch (err: any) {
-        if (process.env.NODE_ENV === 'production' || process.env.DATABASE_URL) {
-          throw new Error('AUTHORITATIVE_STORAGE_UNAVAILABLE: Failed to query payment from database: ' + err.message);
-        }
-      }
+      } catch {}
     }
 
     return this.inMemoryPayments.find((p) => p.gatewayOrderId === gatewayOrderId) || null;
   }
 
-  public async getPaymentByRequestId(consultationRequestId: string): Promise<ConsultationPaymentEntity | null> {
+  private async getPaymentByRequestId(consultationRequestId: string): Promise<ConsultationPaymentEntity | null> {
     if (this.prisma) {
       try {
         const pay = await (this.prisma as any).consultationPayment.findFirst({
@@ -2215,87 +1772,13 @@ export class ConsultationService {
           orderBy: { createdAt: 'desc' },
         });
         if (pay) return this.mapPrismaPayment(pay);
-        return null;
-      } catch (err: any) {
-        if (process.env.NODE_ENV === 'production' || process.env.DATABASE_URL) {
-          throw new Error('AUTHORITATIVE_STORAGE_UNAVAILABLE: Failed to query payment from database: ' + err.message);
-        }
-      }
+      } catch {}
     }
 
     return this.inMemoryPayments.find((p) => p.consultationRequestId === consultationRequestId) || null;
   }
 
-  /**
-   * Retrieves all payment attempts for a consultation request.
-   * If Prisma is configured:
-   * 1. Returns database records (even if empty, i.e. zero payment attempts).
-   * 2. In production or when DATABASE_URL is configured, fails closed on query errors
-   *    rather than silently falling back to stale in-memory records.
-   * In unsupported/development environments where database persistence is not configured,
-   * falls back cleanly to the in-memory store.
-   */
-  public async getPaymentsByRequestId(consultationRequestId: string): Promise<ConsultationPaymentEntity[]> {
-    if (this.prisma) {
-      try {
-        const payments = await (this.prisma as any).consultationPayment.findMany({
-          where: { consultationRequestId },
-          orderBy: { createdAt: 'desc' },
-        });
-        if (Array.isArray(payments)) {
-          return payments.map(this.mapPrismaPayment);
-        }
-      } catch (err: any) {
-        if (process.env.NODE_ENV === 'production' || process.env.DATABASE_URL) {
-          console.error('[ConsultationService] CRITICAL: Authoritative database payment lookup failed:', err.message);
-          throw new Error(
-            'AUTHORITATIVE_STORAGE_UNAVAILABLE: Failed to query payment records from database: ' + err.message
-          );
-        }
-        console.warn('[ConsultationService] Database payment lookup failed in non-production, using in-memory:', err.message);
-      }
-    }
-
-    return this.inMemoryPayments.filter((p) => p.consultationRequestId === consultationRequestId);
-  }
-
-  /**
-   * Authoritative backend payment guard.
-   * Ensures that a consultation has a verified, persisted payment record with status PAID
-   * before allowing assignment, scheduling, or advancing into paid-service delivery states.
-   * Fails closed if payment is missing, PENDING, FAILED, or REFUNDED.
-   */
-  public async assertConsultationPaymentVerified(
-    requestId: string,
-    actionDescription = 'advance'
-  ): Promise<ConsultationPaymentEntity> {
-    const payments = await this.getPaymentsByRequestId(requestId);
-
-    if (!payments || payments.length === 0) {
-      throw new Error(
-        `Cannot ${actionDescription} consultation: no payment record found. Verified payment of ₹${CONSULTATION_PRICE_INR} is required.`
-      );
-    }
-
-    const verifiedPayment = payments.find((p) => p.status === 'PAID');
-    if (!verifiedPayment) {
-      const latest = payments[0];
-      const status = latest ? latest.status : 'UNPAID';
-      throw new Error(
-        `Cannot ${actionDescription} consultation: payment has not been verified (current payment status: ${status}). Verified payment of ₹${CONSULTATION_PRICE_INR} is required.`
-      );
-    }
-
-    if (verifiedPayment.amountMinorUnits !== CONSULTATION_PRICE_PAISE) {
-      throw new Error(
-        `Cannot ${actionDescription} consultation: payment amount mismatch (expected ₹${CONSULTATION_PRICE_INR}, found ₹${verifiedPayment.amountMinorUnits / 100}).`
-      );
-    }
-
-    return verifiedPayment;
-  }
-
-  public async recordPaymentFailure(paymentId: string, gatewayPaymentId: string, reason: string) {
+  private async recordPaymentFailure(paymentId: string, gatewayPaymentId: string, reason: string) {
     if (this.prisma) {
       try {
         await (this.prisma as any).consultationPayment.update({
@@ -2376,270 +1859,6 @@ export class ConsultationService {
       updatedAt: r.updatedAt ? new Date(r.updatedAt).toISOString() : new Date().toISOString(),
       payments: r.payments ? r.payments.map(this.mapPrismaPayment) : [],
       events: r.events ? r.events.map(this.mapPrismaEvent) : [],
-    };
-  }
-
-  // ═════════════════════════════════════════════════════════════════════════
-  // PROFESSIONAL APPLICATION & VERIFICATION
-  // ═════════════════════════════════════════════════════════════════════════
-
-  public async submitProfessionalApplication(data: any): Promise<ProfessionalApplicationEntity> {
-    const id = `app-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
-    const now = new Date().toISOString();
-
-    const application: ProfessionalApplicationEntity = {
-      id,
-      fullName: data.fullName.trim(),
-      category: data.category.trim(),
-      email: data.email.toLowerCase().trim(),
-      phone: data.phone.trim(),
-      qualifications: data.qualifications.trim(),
-      licenseNumber: data.licenseNumber ? data.licenseNumber.trim() : null,
-      experienceYears: Number(data.experienceYears) || 0,
-      city: (data.city || 'Bangalore').trim(),
-      serviceAreas: Array.isArray(data.serviceAreas) ? data.serviceAreas : [],
-      expertise: Array.isArray(data.expertise) ? data.expertise : [],
-      portfolioLinks: Array.isArray(data.portfolioLinks) ? data.portfolioLinks : [],
-      consultationModes: Array.isArray(data.consultationModes) ? data.consultationModes : ['VIDEO', 'AUDIO'],
-      proposedServices: Array.isArray(data.proposedServices) ? data.proposedServices : [],
-      proposedFeeINR: Number(data.proposedFeeINR) || 1499,
-      documentsJson: data.documents || null,
-      status: 'SUBMITTED',
-      adminReviewerId: null,
-      adminReviewNotes: null,
-      rejectionReason: null,
-      approvedConsultantId: null,
-      consentGiven: data.consentGiven !== false,
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    if (this.prisma) {
-      try {
-        const created = await (this.prisma as any).professionalApplication.create({
-          data: {
-            id: application.id,
-            fullName: application.fullName,
-            category: application.category,
-            email: application.email,
-            phone: application.phone,
-            qualifications: application.qualifications,
-            licenseNumber: application.licenseNumber,
-            experienceYears: application.experienceYears,
-            city: application.city,
-            serviceAreas: application.serviceAreas,
-            expertise: application.expertise,
-            portfolioLinks: application.portfolioLinks,
-            consultationModes: application.consultationModes,
-            proposedServices: application.proposedServices,
-            proposedFeeINR: application.proposedFeeINR,
-            documentsJson: application.documentsJson,
-            status: application.status,
-            consentGiven: application.consentGiven,
-          },
-        });
-        if (created) {
-          return this.mapPrismaApplication(created);
-        }
-      } catch {
-        // Fallback to in-memory
-      }
-    }
-
-    this.inMemoryApplications.push(application);
-    return application;
-  }
-
-  public async getProfessionalApplications(params?: {
-    status?: string;
-    category?: string;
-    search?: string;
-  }): Promise<ProfessionalApplicationEntity[]> {
-    const { status, category, search } = params || {};
-
-    if (this.prisma) {
-      try {
-        const where: any = {};
-        if (status && status !== 'ALL') {
-          where.status = status;
-        }
-        if (category && category !== 'ALL') {
-          where.category = { contains: category, mode: 'insensitive' };
-        }
-        if (search && search.trim()) {
-          const q = search.trim();
-          where.OR = [
-            { fullName: { contains: q, mode: 'insensitive' } },
-            { email: { contains: q, mode: 'insensitive' } },
-            { phone: { contains: q, mode: 'insensitive' } },
-            { qualifications: { contains: q, mode: 'insensitive' } },
-            { licenseNumber: { contains: q, mode: 'insensitive' } },
-          ];
-        }
-
-        const apps = await (this.prisma as any).professionalApplication.findMany({
-          where,
-          orderBy: { createdAt: 'desc' },
-        });
-
-        if (apps && apps.length > 0) {
-          return apps.map(this.mapPrismaApplication);
-        }
-      } catch {
-        // Fallback
-      }
-    }
-
-    return this.inMemoryApplications
-      .filter((app) => {
-        if (status && status !== 'ALL' && app.status !== status) return false;
-        if (category && category !== 'ALL' && !app.category.toLowerCase().includes(category.toLowerCase())) {
-          return false;
-        }
-        if (search && search.trim()) {
-          const q = search.toLowerCase().trim();
-          const matchName = app.fullName.toLowerCase().includes(q);
-          const matchEmail = app.email.toLowerCase().includes(q);
-          const matchPhone = app.phone.includes(q);
-          const matchQual = app.qualifications.toLowerCase().includes(q);
-          const matchLic = app.licenseNumber ? app.licenseNumber.toLowerCase().includes(q) : false;
-          if (!matchName && !matchEmail && !matchPhone && !matchQual && !matchLic) return false;
-        }
-        return true;
-      })
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }
-
-  public async getProfessionalApplicationById(id: string): Promise<ProfessionalApplicationEntity | null> {
-    if (this.prisma) {
-      try {
-        const app = await (this.prisma as any).professionalApplication.findUnique({
-          where: { id },
-        });
-        if (app) return this.mapPrismaApplication(app);
-      } catch {
-        // Fallback
-      }
-    }
-
-    return this.inMemoryApplications.find((a) => a.id === id) || null;
-  }
-
-  public async reviewProfessionalApplication(
-    id: string,
-    review: {
-      status: 'SUBMITTED' | 'UNDER_REVIEW' | 'MORE_INFO_REQUIRED' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
-      adminReviewNotes?: string | null;
-      reviewerNotes?: string | null;
-      rejectionReason?: string | null;
-      reviewerEmail?: string | null;
-    },
-    reviewerId = 'admin@hutty.in'
-  ): Promise<ProfessionalApplicationEntity> {
-    const existing = await this.getProfessionalApplicationById(id);
-    if (!existing) {
-      throw new Error(`Professional application with ID ${id} not found.`);
-    }
-
-    const now = new Date().toISOString();
-    let approvedConsultantId = existing.approvedConsultantId;
-    const effectiveReviewer = review.reviewerEmail || reviewerId;
-    const effectiveNotes = review.reviewerNotes || review.adminReviewNotes || existing.adminReviewNotes || null;
-
-    // If approving, provision active Consultant profile if not already created
-    if (review.status === 'APPROVED' && !approvedConsultantId) {
-      const mappedCat = mapCategoryToConsultantCategories(existing.category)[0] || existing.category;
-      const createdConsultant = await this.createConsultant({
-        name: existing.fullName,
-        title: `${existing.qualifications} • ${existing.category}`,
-        category: mappedCat,
-        experienceYears: existing.experienceYears,
-        city: existing.city,
-        serviceAreas: existing.serviceAreas.length > 0 ? existing.serviceAreas : ['All Bangalore'],
-        about: `Verified professional registered with Hutty. Specializes in ${existing.category}. Experience: ${existing.experienceYears} years. Qualifications: ${existing.qualifications}. ${existing.licenseNumber ? `License / Reg: ${existing.licenseNumber}.` : ''}`,
-        specializations: existing.expertise.length > 0 ? existing.expertise : [existing.category],
-        services: existing.proposedServices.length > 0 ? existing.proposedServices : ['Initial Review & Assessment', 'Technical Consultation'],
-        active: true,
-        featured: false,
-      }, effectiveReviewer);
-
-      approvedConsultantId = createdConsultant.id;
-    } else if (review.status === 'APPROVED' && approvedConsultantId) {
-      // Ensure consultant is set to active
-      await this.setConsultantStatus(approvedConsultantId, true, undefined, effectiveReviewer);
-    } else if (review.status === 'SUSPENDED' && approvedConsultantId) {
-      // Inactivate consultant
-      await this.setConsultantStatus(approvedConsultantId, false, undefined, effectiveReviewer);
-    }
-
-    const updatedApp: ProfessionalApplicationEntity = {
-      ...existing,
-      status: review.status,
-      adminReviewerId: effectiveReviewer,
-      adminReviewNotes: effectiveNotes,
-      reviewerNotes: effectiveNotes,
-      reviewedBy: effectiveReviewer,
-      reviewedAt: now,
-      rejectionReason: review.status === 'REJECTED' ? review.rejectionReason || effectiveNotes : null,
-      approvedConsultantId,
-      updatedAt: now,
-    };
-
-    if (this.prisma) {
-      try {
-        const saved = await (this.prisma as any).professionalApplication.update({
-          where: { id },
-          data: {
-            status: updatedApp.status,
-            adminReviewerId: updatedApp.adminReviewerId,
-            adminReviewNotes: updatedApp.adminReviewNotes,
-            rejectionReason: updatedApp.rejectionReason,
-            approvedConsultantId: updatedApp.approvedConsultantId,
-            updatedAt: new Date(now),
-          },
-        });
-        if (saved) return this.mapPrismaApplication(saved);
-      } catch {
-        // Fallback
-      }
-    }
-
-    const idx = this.inMemoryApplications.findIndex((a) => a.id === id);
-    if (idx >= 0) {
-      this.inMemoryApplications[idx] = updatedApp;
-    } else {
-      this.inMemoryApplications.push(updatedApp);
-    }
-
-    return updatedApp;
-  }
-
-  private mapPrismaApplication(a: any): ProfessionalApplicationEntity {
-    return {
-      id: a.id,
-      fullName: a.fullName,
-      category: a.category,
-      email: a.email,
-      phone: a.phone,
-      qualifications: a.qualifications,
-      licenseNumber: a.licenseNumber || null,
-      experienceYears: a.experienceYears,
-      city: a.city,
-      serviceAreas: a.serviceAreas || [],
-      expertise: a.expertise || [],
-      portfolioLinks: a.portfolioLinks || [],
-      consultationModes: a.consultationModes || ['VIDEO', 'AUDIO'],
-      proposedServices: a.proposedServices || [],
-      proposedFeeINR: a.proposedFeeINR || 1499,
-      documentsJson: a.documentsJson || null,
-      status: a.status,
-      adminReviewerId: a.adminReviewerId || null,
-      adminReviewNotes: a.adminReviewNotes || null,
-      rejectionReason: a.rejectionReason || null,
-      approvedConsultantId: a.approvedConsultantId || null,
-      consentGiven: a.consentGiven,
-      createdAt: a.createdAt ? new Date(a.createdAt).toISOString() : new Date().toISOString(),
-      updatedAt: a.updatedAt ? new Date(a.updatedAt).toISOString() : new Date().toISOString(),
     };
   }
 

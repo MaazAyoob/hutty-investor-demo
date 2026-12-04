@@ -11,15 +11,8 @@ import { publicRateLimiter, bookingRateLimiter, paymentVerifyRateLimiter, webhoo
 // ── Public Pricing Router (Mounted at /api/v1/pricing) ──
 export const pricingPublicRouter = Router();
 
-import { CashfreeController } from '../controllers/cashfree.controller';
-
 // Webhook endpoint for Razorpay server-to-server notifications
 pricingPublicRouter.post('/webhook', webhookRateLimiter, PricingController.handleWebhook);
-// Webhook endpoint for Cashfree server-to-server notifications
-pricingPublicRouter.post('/cashfree/webhook', webhookRateLimiter, CashfreeController.handleWebhook);
-pricingPublicRouter.post('/cashfree-webhook', webhookRateLimiter, CashfreeController.handleWebhook);
-// Cashfree payment verification endpoint
-pricingPublicRouter.post('/cashfree/verify', paymentVerifyRateLimiter, CashfreeController.verifyPayment);
 
 // Get active pricing tiers for /pricing page and calculator modals
 pricingPublicRouter.get('/tiers', publicRateLimiter, PricingController.getPublicTiers);
@@ -28,21 +21,18 @@ pricingPublicRouter.get('/tiers', publicRateLimiter, PricingController.getPublic
 pricingPublicRouter.get('/check-access', publicRateLimiter, PricingController.checkAccess);
 
 // Initiate purchase (server resolves price authoritatively from tierCode)
-const initiateMiddleware = [
+pricingPublicRouter.post(
+  '/purchases',
   bookingRateLimiter,
-  (req: any, res: any, next: any) => {
+  (req, res, next) => {
     const authHeader = req.headers['authorization'];
     if (authHeader) {
       return (authenticateToken as any)(req, res, next);
     }
     next();
   },
-  PricingController.initiatePurchase,
-];
-
-pricingPublicRouter.post('/purchases', ...initiateMiddleware);
-pricingPublicRouter.post('/initiate', ...initiateMiddleware);
-pricingPublicRouter.post('/purchases/initiate', ...initiateMiddleware);
+  PricingController.initiatePurchase
+);
 
 // Confirm purchase payment and activate entitlements
 pricingPublicRouter.post('/purchases/confirm', paymentVerifyRateLimiter, PricingController.confirmPurchase);

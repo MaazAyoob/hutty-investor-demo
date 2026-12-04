@@ -2,9 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, CheckCircle2, AlertCircle, Loader2, HelpCircle, Phone, Mail, User, MapPin } from 'lucide-react';
 import { getApiUrl } from '../../../config/api';
-import { isInvestorDemoEnabled } from '../../../config/demoMode';
 import { modalScaleVariant } from '../../../animations/variants';
-import { consultationAnalytics } from '../../../utils/consultationAnalytics';
 
 interface ExpertFallbackModalProps {
   isOpen: boolean;
@@ -73,11 +71,6 @@ export const ExpertFallbackModal: React.FC<ExpertFallbackModalProps> = ({
     }
 
     setIsSubmitting(true);
-    if (isInvestorDemoEnabled()) {
-      setConfirmationRef(`DEMO-ENQ-${Math.random().toString(36).substring(2, 7).toUpperCase()}`);
-      setIsSubmitting(false);
-      return;
-    }
     try {
       const res = await fetch(getApiUrl('/consultations/enquiries'), {
         method: 'POST',
@@ -97,13 +90,7 @@ export const ExpertFallbackModal: React.FC<ExpertFallbackModalProps> = ({
         throw new Error(json.error || json.message || 'Failed to submit enquiry.');
       }
 
-      const refId = json.reference || json.data?.reference || 'HT-ENQ-SUBMITTED';
-      setConfirmationRef(refId);
-      consultationAnalytics.track({
-        eventName: 'consultation_fallback_submitted',
-        category: topic,
-        referenceId: refId,
-      });
+      setConfirmationRef(json.reference || json.data?.reference || 'HT-ENQ-SUBMITTED');
     } catch (err: any) {
       setErrorMessage(err.message || 'Could not connect to Hutty enquiry desk. Please try again.');
     } finally {

@@ -21,7 +21,7 @@ const C = {
 const styles = StyleSheet.create({
   page: {
     paddingTop: 32,
-    paddingBottom: 40,
+    paddingBottom: 32,
     paddingHorizontal: 36,
     fontFamily: 'Helvetica',
     fontSize: 8,
@@ -274,12 +274,12 @@ const styles = StyleSheet.create({
   // Footer
   footer: {
     position: 'absolute',
-    bottom: 16,
+    bottom: 20,
     left: 36,
     right: 36,
     borderTopWidth: 0.5,
     borderTopColor: C.border,
-    paddingTop: 6,
+    paddingTop: 8,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -390,29 +390,13 @@ export const BasicEstimatePdfDocument: React.FC<BasicEstimatePdfDocumentProps> =
             <Text style={styles.gridValue}>
               {input?.houseType || 'Residential Villa'} (G+{Math.max(0, (input?.floors || 1) - 1)})
             </Text>
-            <Text style={styles.gridNote}>
-              Mode: {input?.estimateMode === 'custom' || input?.isCustomRooms ? 'Custom Configuration' : 'Quick Estimate (Sample Assumptions)'}
-            </Text>
+            <Text style={styles.gridNote}>Estimated Execution: {timeline?.totalMonths || 8} Months</Text>
           </View>
 
           <View style={styles.gridCell}>
             <Text style={styles.gridLabel}>Specification Standards</Text>
             <Text style={styles.gridValue}>{specificationTier.toUpperCase()}</Text>
-            <Text style={styles.gridNote}>
-              Catalog: {data?.rateSourceMetadata?.datasetVersion || 'HUTTY-RM-2026.1'} ({data?.rateSourceMetadata?.isLive ? 'Live Feed' : 'Verified Baseline'})
-            </Text>
-          </View>
-
-          <View style={[styles.gridCell, { width: '100%' }]}>
-            <Text style={styles.gridLabel}>Configured Spaces &amp; Room Schedule</Text>
-            <Text style={styles.gridValue}>
-              {input?.rooms?.bedrooms ?? 3} Beds &bull; {input?.rooms?.bathrooms ?? 3} Baths &bull; {input?.rooms?.living ?? 1} Living &bull; {input?.rooms?.kitchen ?? 1} Kitchen &bull; {input?.rooms?.balcony ?? 1} Balcony &bull; {input?.rooms?.pooja ?? 1} Pooja
-            </Text>
-            <Text style={styles.gridNote}>
-              {input?.estimateMode === 'custom' || input?.isCustomRooms
-                ? 'Personalized layout specified by client.'
-                : 'Derived from standard 3BHK residential sample home assumptions.'}
-            </Text>
+            <Text style={styles.gridNote}>Bangalore Q1 2026 Material Benchmark</Text>
           </View>
         </View>
 
@@ -456,7 +440,7 @@ export const BasicEstimatePdfDocument: React.FC<BasicEstimatePdfDocumentProps> =
           </View>
         </View>
 
-        {/* Scope Notice: Distinguishes summary estimate from ₹499 Detailed BOQ */}
+        {/* Scope Notice: Distinguishes ₹99 summary from ₹499 Detailed BOQ */}
         <View style={styles.scopeBox}>
           <Text style={styles.scopeTitle}>Report Deliverables Notice</Text>
           <Text style={styles.scopeText}>
@@ -476,9 +460,9 @@ export const BasicEstimatePdfDocument: React.FC<BasicEstimatePdfDocumentProps> =
         </View>
 
         {/* Footer */}
-        <View style={styles.footer} fixed>
+        <View style={styles.footer}>
           <Text style={styles.footerText}>Hutty Pre-Construction Platform &bull; www.hutty.in &bull; Bangalore, Karnataka</Text>
-          <Text style={styles.footerText}>Ref: {projectId} &bull; Basic Estimate Dossier &bull; Page 1 of 1</Text>
+          <Text style={styles.footerText}>Basic Estimate Dossier &bull; Page 1 of 1</Text>
         </View>
       </Page>
     </Document>
